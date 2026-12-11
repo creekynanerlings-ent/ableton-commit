@@ -1,0 +1,45 @@
+name: ci
+on: [push, pull_request]
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync
+      - run: uv run pytest -n auto --cov --cov-report=term-missing --cov-fail-under=85
+
+  oracle:
+    # The Go original from the submodule, as a test oracle.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: upstream/r3v/go.mod
+      - uses: astral-sh/setup-uv@v5
+      - name: golden file is what Go makes
+        shell: bash
+        run: |
+          cd upstream/r3v && go run ./tools/pyport > /tmp/formats.json
+          diff /tmp/formats.json ../../tests/golden/formats.json
+      - name: build r3v
+        shell: bash
+        run: cd upstream/r3v && go build -o ../../bin/r3v$( [ "$RUNNER_OS" = Windows ] && echo .exe ) ./cmd/r3v
+      - run: uv sync
+      - run: uv run pytest -m oracle
+        env:
+          R3V_BIN: ${{ github.workspace }}/bin/r3v${{ runner.os == 'Windows' && '.exe' || '' }}

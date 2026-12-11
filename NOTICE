@@ -1,0 +1,12 @@
+Ableton Commit
+Copyright 2026 the Ableton Commit authors
+
+This product is a Python port of R3V, which carries this notice:
+
+  R3V
+  Copyright 2026 nonlab
+
+  This product includes software developed by nonlab (https://github.com/nonlabhq).
+
+Files ported from R3V name their Go source at the top and were modified:
+translated from Go to Python.
