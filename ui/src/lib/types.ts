@@ -1,0 +1,121 @@
+// The shapes `acm ... --json` gives (R3V's fields), as the API returns them.
+
+export interface Version {
+  id: string
+  time: string // RFC 3339
+  author: string
+  message: string // title, blank line, details
+  parents: string[]
+  made_on?: string
+  branches?: string[]
+  merged_count?: number
+  wip?: boolean
+}
+
+export type Weight = 'noise' | 'tidy' | 'mix' | 'sound' | 'arrangement'
+
+export interface Change {
+  path: string
+  status: 'added' | 'modified' | 'deleted' | 'renamed' | 'untracked'
+  from?: string
+  edited?: boolean
+  set_changes?: string[] // a Live Set's tracks, devices, clips changed, one line each
+  weight?: Weight
+}
+
+export interface Parked {
+  branch: string
+  at?: string
+  base: string
+  files: number
+  bytes: number
+  since: string
+  merged?: boolean
+}
+
+export interface Status {
+  project: string
+  branch: string
+  version: string
+  on_older_version: boolean
+  latest?: string
+  changes: Change[]
+  parked?: Parked[]
+  in_use?: string[]
+  busy?: boolean
+  recovered?: { action: string; version: string; relinked: string[] }
+}
+
+export interface Branch {
+  key: string
+  name: string
+  head: string
+  current: boolean
+  latest?: Version
+}
+
+export interface Conflict {
+  key: string
+  file: string
+  unit: string
+  description: string
+  can_keep_both: boolean
+  hunk?: number
+}
+
+export interface Move {
+  branch: string
+  to: string
+  older: boolean
+  relinked: string[]
+  parked?: Parked
+  restored?: Parked
+  waiting?: Parked
+}
+
+export interface CommitResult {
+  action: string // local | nothing-changed
+  saved: Version | null
+  from: string
+  to: string
+}
+
+export interface MergeResult {
+  action: string // merged | up-to-date
+  saved: Version | null
+  merged: string[]
+  relinked: string[]
+  kept_work?: boolean
+}
+
+export interface MergePreview {
+  action: string
+  versions: Version[]
+  changes: Change[]
+  conflicts: Conflict[]
+  message: string
+}
+
+export interface DiffFile {
+  path: string
+  status: string
+  from?: string
+  kind: string // set | audio | midi | live | other
+  set_changes?: string[]
+  added?: number
+  removed?: number
+  hunks?: { lines: { kind: 'same' | 'add' | 'del'; old: number; new: number; text: string }[] }[]
+}
+
+export interface Project {
+  path: string
+  name: string
+  missing: boolean
+}
+
+export interface Live {
+  running: boolean
+  open_set?: string // "" none, "?" can't tell, else the set's file name
+}
+
+export type Choice = 'ours' | 'theirs' | 'both'

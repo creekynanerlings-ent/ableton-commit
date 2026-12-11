@@ -28,6 +28,12 @@ def hash_of(s: str | bytes) -> str:
     return hashlib.sha256(s.encode() if isinstance(s, str) else s).hexdigest()
 
 
+@pytest.fixture(autouse=True)
+def _own_settings(tmp_path_factory, monkeypatch):
+    """Tests keep the app's settings (its list of projects) to themselves."""
+    monkeypatch.setenv("ACM_CONFIG_DIR", str(tmp_path_factory.mktemp("acm-config")))
+
+
 @pytest.fixture(scope="session")
 def formats() -> dict:
     with open(GOLDEN / "formats.json", encoding="utf-8") as f:

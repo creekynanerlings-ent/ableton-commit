@@ -1,0 +1,348 @@
+"""The app's server: the web page (built from ui/ with Node) and a JSON API on
+127.0.0.1, for a browser and the Max for Live device.
+
+Each API route runs the matching `acm ... --json` command in this process,
+so a route answers exactly what the command line does; errors keep their
+code, and the HTTP status follows it (usage 400, not_a_project 404,
+merge_conflict 409, set_open_in_live 423, project_busy 503, others 500).
+
+Only this computer can reach it: it listens on 127.0.0.1, answers only to
+a Host of localhost or 127.0.0.1 (no DNS rebinding), and takes changes only
+as JSON posts from its own page (no cross-site form posts).
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import mimetypes
+import os
+import subprocess
+import sys
+import threading
+import webbrowser
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
+from urllib.parse import parse_qs, urlparse
+
+from .. import __version__
+from ..cli import main as climain
+from ..platform import livecheck
+from . import registry
+
+HTTP_STATUS = {"usage": 400, "not_a_project": 404, "merge_conflict": 409, "set_open_in_live": 423,
+               "project_busy": 503}
+
+MAX_BODY = 1 << 20
+
+
+def web_root() -> str:
+    """The built page (ui/ built into the package's web folder)."""
+    return str(resources.files("abletoncommit.server") / "web")
+
+
+def run_cli(args: list[str]) -> tuple[int, dict]:
+    """Runs `acm <args> --json` here; its exit status and JSON."""
+    out, err = io.StringIO(), io.StringIO()
+    code = climain.main([*args, "--json"], out, err)
+    try:
+        return code, json.loads(out.getvalue())
+    except ValueError:
+        return code, {"schema": 1, "ok": False, "command": args[0] if args else "",
+                      "error": {"code": "error", "message": err.getvalue().strip() or "no answer", "exit": code}}
+
+
+def _status_of(envelope: dict) -> int:
+    if envelope.get("ok"):
+        return 200
+    return HTTP_STATUS.get(envelope.get("error", {}).get("code", ""), 500)
+
+
+class API:
+    """The routes: (method, path) -> function(query, body) -> (status, JSON)."""
+
+    def __init__(self) -> None:
+        self.routes = {
+            ("GET", "/api/version"): self.version,
+            ("GET", "/api/projects"): self.projects,
+            ("POST", "/api/projects"): self.add_project,
+            ("POST", "/api/projects/remove"): self.remove_project,
+            ("GET", "/api/live"): self.live,
+            ("GET", "/api/status"): self.cmd(lambda q, b: ["status"]),
+            ("GET", "/api/log"): self.cmd(lambda q, b: ["log", *(["-n", q["n"]] if q.get("n") else []),
+                                                         *(["--all"] if q.get("all") else []),
+                                                         *([q["branch"]] if q.get("branch") else [])]),
+            ("GET", "/api/branches"): self.cmd(lambda q, b: ["branch"]),
+            ("GET", "/api/parked"): self.cmd(lambda q, b: ["parked"]),
+            ("GET", "/api/diff"): self.cmd(lambda q, b: ["diff", *(["--from", q["from"]] if q.get("from") else []),
+                                                          *(["--to", q["to"]] if q.get("to") else [])]),
+            ("GET", "/api/merge/preview"): self.cmd(lambda q, b: ["merge", _need(q, "branch"), "--preview"]),
+            ("POST", "/api/commit"): self.cmd(self._commit),
+            ("POST", "/api/branch"): self.cmd(lambda q, b: ["branch", _need(b, "op"), *_names(b)]),
+            ("POST", "/api/switch"): self.cmd(lambda q, b: ["switch", _need(b, "branch"), *_force(b)]),
+            ("POST", "/api/goto"): self.cmd(lambda q, b: ["goto", _need(b, "ref"), *_force(b)]),
+            ("POST", "/api/merge"): self.cmd(self._merge),
+            ("POST", "/api/parked"): self.cmd(lambda q, b: ["parked", _need(b, "op"), _need(b, "place"),
+                                                           *_resolutions(b)]),
+            ("POST", "/api/discard"): self.cmd(lambda q, b: ["discard", *[str(p) for p in b.get("paths", [])],
+                                                            *_force(b)]),
+            ("POST", "/api/export"): self.cmd(lambda q, b: ["export", _need(b, "ref"),
+                                                           *([b["folder"]] if b.get("folder") else [])]),
+            ("POST", "/api/open"): self.open_file,
+        }
+
+    # --- routes ---
+
+    def version(self, q, b):
+        return 200, {"ok": True, "result": {"version": __version__, "platform": sys.platform}}
+
+    def projects(self, q, b):
+        return 200, {"ok": True, "result": {"projects": registry.listed()}}
+
+    def add_project(self, q, b):
+        """Adds a project folder to the list; init: start tracking it too."""
+        path = os.path.abspath(os.path.expanduser(_need(b, "path")))
+        if not os.path.isdir(path):
+            return 400, _error("usage", f"{path} is not a folder")
+        if b.get("init") and not os.path.isdir(os.path.join(path, ".r3v")):
+            code, env = run_cli(["-C", path, "init"])
+            if not env.get("ok"):
+                return _status_of(env), env
+        if not os.path.isdir(os.path.join(path, ".r3v")):
+            return 404, _error("not_a_project", f"{path} isn't tracked yet: add it with init",
+                               hint="tick “start tracking it” to run acm init there")
+        registry.add(path)
+        return 200, {"ok": True, "result": {"projects": registry.listed()}}
+
+    def remove_project(self, q, b):
+        registry.remove(_need(b, "path"))
+        return 200, {"ok": True, "result": {"projects": registry.listed()}}
+
+    def live(self, q, b):
+        """Whether Live runs, and which set of the project it has open ("?":
+        it can't tell)."""
+        res = {"running": livecheck.running()}
+        project = q.get("project")
+        if project:
+            res["open_set"] = livecheck.open_set(_project(project))
+        return 200, {"ok": True, "result": res}
+
+    def open_file(self, q, b):
+        """Opens a set (in Live), or shows a folder, from the project."""
+        root = _project(_need(b, "project"))
+        rel = str(b.get("path", ""))
+        target = os.path.realpath(os.path.join(root, *rel.split("/"))) if rel else root
+        if b.get("absolute"):  # an exported copy next to the project
+            target = os.path.realpath(str(b["absolute"]))
+            if os.path.dirname(target) != os.path.dirname(os.path.realpath(root)):
+                return 400, _error("usage", "only a folder next to the project can be opened")
+        elif not (target == os.path.realpath(root) or target.startswith(os.path.realpath(root) + os.sep)):
+            return 400, _error("usage", "that is outside the project")
+        if not os.path.exists(target):
+            return 404, _error("error", f"{rel or target} isn't there")
+        _open_with_system(target)
+        return 200, {"ok": True, "result": {"opened": target}}
+
+    # --- helpers ---
+
+    def cmd(self, argv):
+        """A route that runs a command in the project the query names."""
+
+        def route(q, b):
+            project = _project(q.get("project") or b.get("project") or "")
+            code, env = run_cli(["-C", project, *argv(q, b)])
+            return _status_of(env), env
+
+        return route
+
+    def _commit(self, q, b):
+        msgs = [m for m in (b.get("message", ""), b.get("details", "")) if str(m).strip()]
+        if not msgs:
+            raise BadRequest("a message is required")
+        args = ["commit"]
+        for m in msgs:
+            args += ["-m", str(m)]
+        return args + [str(p) for p in b.get("paths", [])]
+
+    def _merge(self, q, b):
+        args = ["merge", _need(b, "branch")]
+        if b.get("message"):
+            args += ["-m", str(b["message"])]
+        return args + _resolutions(b) + _force(b)
+
+
+class BadRequest(Exception):
+    pass
+
+
+def _error(code: str, message: str, hint: str = "") -> dict:
+    e = {"code": code, "message": message, "exit": 2 if code == "usage" else 1}
+    if hint:
+        e["hint"] = hint
+    return {"schema": 1, "ok": False, "error": e}
+
+
+def _need(d: dict, k: str) -> str:
+    v = d.get(k)
+    if v is None or str(v) == "":
+        raise BadRequest(f"{k} is missing")
+    return str(v)
+
+
+def _names(b: dict) -> list[str]:
+    out = [str(b["name"])] if b.get("name") else []
+    if b.get("from"):
+        out += ["--from", str(b["from"])]
+    return out
+
+
+def _force(b: dict) -> list[str]:
+    return ["--force"] if b.get("force") else []
+
+
+def _resolutions(b: dict) -> list[str]:
+    out = []
+    if b.get("strategy"):
+        out += ["--strategy", str(b["strategy"])]
+    for k, v in (b.get("resolve") or {}).items():
+        out += ["--resolve", f"{k}={v}"]
+    return out
+
+
+def _project(path: str) -> str:
+    """A project on the list (the API only works on listed projects)."""
+    if not path:
+        raise BadRequest("project is missing")
+    p = os.path.abspath(path)
+    if p not in registry.listed_paths():
+        raise BadRequest(f"{p} is not on the list of projects: add it first")
+    return p
+
+
+def _open_with_system(path: str) -> None:  # pragma: no cover - opens a window
+    if sys.platform == "win32":
+        os.startfile(path)  # type: ignore[attr-defined]
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", path])
+    else:
+        subprocess.Popen(["xdg-open", path])
+
+
+# --- HTTP ---
+
+
+class Handler(BaseHTTPRequestHandler):
+    api: API
+    port: int
+    server_version = "AbletonCommit/" + __version__
+    timeout = 30  # a client that stops sending doesn't hold a connection open
+
+    def log_message(self, fmt, *args) -> None:  # quiet: one line per error only
+        pass
+
+    def _host_ok(self) -> bool:
+        host = (self.headers.get("Host") or "").lower()
+        return host in (f"127.0.0.1:{self.port}", f"localhost:{self.port}")
+
+    def _origin_ok(self) -> bool:
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return True  # not from a page (curl, the device's patcher)
+        return origin.lower() in (f"http://127.0.0.1:{self.port}", f"http://localhost:{self.port}")
+
+    def do_GET(self) -> None:
+        self._handle("GET")
+
+    def do_POST(self) -> None:
+        self._handle("POST")
+
+    def _handle(self, method: str) -> None:
+        if not self._host_ok():
+            return self._send(HTTPStatus.FORBIDDEN, _error("forbidden", "only this computer's own address"))
+        url = urlparse(self.path)
+        if not url.path.startswith("/api/"):
+            if method != "GET":
+                return self._send(405, _error("usage", "method not allowed"))
+            return self._static(url.path)
+        if method == "POST":
+            if not self._origin_ok() or not (self.headers.get("Content-Type") or "").startswith("application/json"):
+                return self._send(HTTPStatus.FORBIDDEN, _error("forbidden", "posts come as JSON from the app's page"))
+        route = self.api.routes.get((method, url.path))
+        if route is None:
+            return self._send(404, _error("usage", f"no route {method} {url.path}"))
+        q = {k: v[-1] for k, v in parse_qs(url.query).items()}
+        try:
+            body = self._body() if method == "POST" else {}
+            status, out = route(q, body)
+        except BadRequest as e:
+            status, out = 400, _error("usage", str(e))
+        except Exception as e:  # pragma: no cover - a bug: say it, keep serving
+            status, out = 500, _error("error", f"{type(e).__name__}: {e}")
+        self._send(status, out)
+
+    def _body(self) -> dict:
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_BODY:
+            raise BadRequest("request too big")
+        raw = self.rfile.read(n) if n else b"{}"
+        try:
+            b = json.loads(raw or b"{}")
+        except ValueError:
+            raise BadRequest("not JSON") from None
+        if not isinstance(b, dict):
+            raise BadRequest("a JSON object is expected")
+        return b
+
+    def _send(self, status: int, obj: dict) -> None:
+        data = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(int(status))
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _static(self, path: str) -> None:
+        root = os.path.realpath(web_root())
+        rel = path.lstrip("/") or "index.html"
+        target = os.path.realpath(os.path.join(root, *rel.split("/")))
+        if not target.startswith(root + os.sep) or not os.path.isfile(target):
+            target = os.path.join(root, "index.html")  # the page handles its own views
+        if not os.path.isfile(target):
+            data = (b"<!doctype html><meta charset=utf-8><title>Ableton Commit</title>"
+                    b"<p>The page isn't built: <code>cd ui && npm install && npm run build</code></p>")
+            ctype = "text/html; charset=utf-8"
+        else:
+            with open(target, "rb") as f:
+                data = f.read()
+            ctype = mimetypes.guess_type(target)[0] or "application/octet-stream"
+            if ctype.startswith("text/") or ctype in ("application/javascript", "image/svg+xml"):
+                ctype += "; charset=utf-8"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def make_server(port: int = 8765) -> ThreadingHTTPServer:
+    handler = type("BoundHandler", (Handler,), {"api": API(), "port": port})
+    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    handler.port = server.server_address[1]  # (port 0: the one picked)
+    return server
+
+
+def serve(port: int = 8765, open_browser: bool = False) -> None:  # pragma: no cover - runs until stopped
+    server = make_server(port)
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    print(f"Ableton Commit at {url}  (Ctrl+C to stop)", flush=True)
+    if open_browser:
+        threading.Timer(0.3, webbrowser.open, (url,)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()

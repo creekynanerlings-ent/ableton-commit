@@ -1,0 +1,24 @@
+{
+  "name": "ableton-commit-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Ableton Commit's app: the page acm serve shows, in a browser and in Live's Max for Live device",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.0.0",
+    "@testing-library/svelte": "^5.4.2",
+    "@tsconfig/svelte": "^5.0.8",
+    "jsdom": "^29.1.1",
+    "svelte": "^5.46.4",
+    "svelte-check": "^4.4.8",
+    "typescript": "^5.9.0",
+    "vite": "^8.0.5",
+    "vitest": "^4.1.11"
+  }
+}

@@ -230,6 +230,12 @@ def short(id: str) -> str:
 
 def cmd_init(args, out: o.Out) -> int:
     r = Repo.init(args.folder, args.author)
+    try:  # the app lists it from now on
+        from ..server import registry
+
+        registry.add(r.root)
+    except OSError:
+        pass
     res = {"project": r.config.name, "folder": r.root, "author": r.config.author, "connected": False,
            "next": [{"command": 'acm commit -m "First version"', "why": "commit the project as it is"}]}
     out.result("init", res, lambda: out.text(f"tracking {r.root} as {r.config.name!r}\n"

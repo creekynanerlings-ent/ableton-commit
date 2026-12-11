@@ -1,0 +1,150 @@
+// The app's state: the project shown, its status, history and branches, and
+// what Live has open. Views read it; actions refresh what they changed.
+
+import { api, ApiError } from './api'
+import type { Branch, Live, Move, Project, Status, Version } from './types'
+
+export interface Toast {
+  id: number
+  kind: 'ok' | 'error' | 'info'
+  text: string
+  hint?: string
+}
+
+const STORE_KEY = 'acm.project'
+
+function remembered(): string {
+  try {
+    return localStorage.getItem(STORE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+function remember(path: string): void {
+  try {
+    localStorage.setItem(STORE_KEY, path)
+  } catch {
+    /* (a private window: the first project then) */
+  }
+}
+
+export class AppState {
+  projects = $state<Project[]>([])
+  project = $state('') // its folder
+  status = $state<Status | null>(null)
+  versions = $state<Version[]>([])
+  branches = $state<Branch[]>([])
+  live = $state<Live>({ running: false })
+  loading = $state(false)
+  working = $state('') // what an action is doing ("" when idle)
+  error = $state<ApiError | null>(null) // reaching the server, or the project
+  toasts = $state<Toast[]>([])
+  private nextToast = 1
+
+  current = $derived(this.projects.find(p => p.path === this.project))
+  branch = $derived(this.status?.branch ?? '')
+
+  async start(): Promise<void> {
+    await this.loadProjects()
+    const want = remembered()
+    const pick = this.projects.find(p => p.path === want && !p.missing) ?? this.projects.find(p => !p.missing)
+    if (pick) await this.open(pick.path)
+  }
+
+  async loadProjects(): Promise<void> {
+    try {
+      this.projects = await api.projects()
+      this.error = null
+    } catch (e) {
+      this.error = e as ApiError
+    }
+  }
+
+  async open(path: string): Promise<void> {
+    this.project = path
+    remember(path)
+    this.status = null
+    this.versions = []
+    this.branches = []
+    await this.refresh()
+  }
+
+  /** Reads the project again: status, history, branches, Live. */
+  async refresh(): Promise<void> {
+    if (!this.project) return
+    const p = this.project
+    this.loading = true
+    try {
+      const [status, versions, branches, live] = await Promise.all([
+        api.status(p), api.log(p, { n: 200 }), api.branches(p), api.live(p).catch(() => ({ running: false })),
+      ])
+      if (p !== this.project) return // (another was opened meanwhile)
+      this.status = status
+      this.versions = versions
+      this.branches = branches
+      this.live = live
+      this.error = null
+    } catch (e) {
+      this.error = e as ApiError
+    } finally {
+      this.loading = false
+    }
+  }
+
+  /** Only the status and Live: what changes while you work. */
+  async poll(): Promise<void> {
+    if (!this.project || this.working) return
+    try {
+      const [status, live] = await Promise.all([api.status(this.project), api.live(this.project)])
+      this.status = status
+      this.live = live
+      this.error = null
+    } catch (e) {
+      this.error = e as ApiError
+    }
+  }
+
+  /** Runs an action, says how it went, and reads the project again. */
+  async act<T>(what: string, fn: () => Promise<T>, done?: (r: T) => string): Promise<T | undefined> {
+    this.working = what
+    try {
+      const r = await fn()
+      if (done) this.toast('ok', done(r))
+      return r
+    } catch (e) {
+      const err = e as ApiError
+      if (err.code !== 'merge_conflict') this.toast('error', err.message, err.hint)
+      throw err
+    } finally {
+      this.working = ''
+      await this.refresh()
+    }
+  }
+
+  toast(kind: Toast['kind'], text: string, hint = ''): void {
+    const id = this.nextToast++
+    this.toasts = [...this.toasts, { id, kind, text, hint }]
+    setTimeout(() => this.dismiss(id), kind === 'error' ? 9000 : 4500)
+  }
+
+  dismiss(id: number): void {
+    this.toasts = this.toasts.filter(t => t.id !== id)
+  }
+
+  /** What a switch or goto did with changes not committed, said plainly. */
+  static moveNote(m: Move): string {
+    const parts = [`On ${m.branch}${m.older ? ' (an older version)' : ''}`]
+    if (m.parked) parts.push(`your changes (${m.parked.files} file${m.parked.files === 1 ? '' : 's'}) are parked until you come back`)
+    if (m.restored) parts.push(`the changes parked here are back${m.restored.merged ? ', merged with what came since' : ''}`)
+    if (m.waiting) parts.push('changes parked here need a decision: see Parked')
+    return parts.join(' · ')
+  }
+
+  /** Live has a set of this project open: the name, "?" or "". */
+  get liveBlocks(): string {
+    return this.live.open_set || ''
+  }
+}
+
+export const app = new AppState()
