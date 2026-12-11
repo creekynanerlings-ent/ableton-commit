@@ -1,0 +1,69 @@
+"""Checking the history on this computer: every version record, folder list
+and stored file read again against its hash.
+
+A port of the local part of R3V internal/project/verify.go (its result
+fields; no repairs, no team storage).
+"""
+
+from __future__ import annotations
+
+from ..store.store import hash_file
+
+
+def verify(r) -> dict:
+    problems: list[dict] = []
+
+    def problem(kind: str, id: str = "", path: str = "", detail: str = "") -> None:
+        problems.append({"kind": kind, "id": id, "path": path, "detail": detail, "fixed": False, "how": ""})
+
+    versions = r.stored_versions()
+    try:
+        in_history = {m.id for m in r.log()}
+    except Exception as e:  # a version in the history is missing or damaged
+        in_history = set()
+        problem("history", r.head(), "", str(e))
+    trees: set[str] = set()
+    needed: dict[str, str] = {}  # object hash -> a path that uses it
+    for id in versions:
+        try:
+            m = r.read_record(id)
+        except (OSError, ValueError) as e:
+            problem("version", id, "", str(e))
+            continue
+        try:
+            r.walk_trees([m.tree], lambda h, _entries: trees.add(h))
+            r.fill_files(m)
+        except Exception as e:
+            problem("folder_list", id, "", str(e))
+            continue
+        for f in m.files or []:
+            needed.setdefault(f.hash, f.path)
+        for e in m.external or []:
+            needed.setdefault(e.hash, e.path)
+    stored = r.store.list()
+    local_bytes = 0
+    for h, size in stored.items():
+        got, n = hash_file(r.store.path(h))
+        local_bytes += n
+        if got != h:
+            problem("damaged_file", h, needed.get(h, ""), f"its content now hashes to {got[:10]}")
+    folder_only = 0
+    for h, path in needed.items():
+        if h in stored:
+            continue
+        if r.local_copy(h):
+            folder_only += 1
+        else:
+            problem("missing_file", h, path, "neither stored nor in the project folder")
+    for name, head in r.branch_heads().items():
+        if head and not r.has_snapshot(head):
+            problem("branch", head, name, f"branch {name}'s latest version is missing")
+    summary = (f"No problems: {len(versions)} versions, {len(trees)} folder lists and {len(stored)} stored files "
+               f"kept on this computer checked." if not problems else
+               f"{len(problems)} problem(s) in {len(versions)} versions, {len(trees)} folder lists and "
+               f"{len(stored)} stored files.")
+    return {"versions": len(versions), "in_history": len(in_history), "other_versions": len(set(versions) - in_history),
+            "folder_lists": len(trees), "local_files": len(stored), "local_bytes": local_bytes,
+            "team_only_files": 0, "folder_only_files": folder_only, "team_checked": False,
+            "problems": problems, "open_problems": len(problems), "summary": summary}
+

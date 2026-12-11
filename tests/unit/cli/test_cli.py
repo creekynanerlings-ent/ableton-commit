@@ -1,0 +1,280 @@
+# The command line: R3V's --json envelope, codes and exit statuses (ported
+# from R3V cli/cli_test.go and branchjson_test.go where they run on one
+# computer), and the text output.
+import io
+import json
+import os
+import shutil
+
+import pytest
+
+from abletoncommit.cli import main as climain
+from abletoncommit.cli import output as o
+from abletoncommit.platform import livecheck
+
+from ...conftest import LIVE, write
+
+
+def run(*args, folder=None) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    argv = list(args)
+    if folder:
+        argv = ["-C", folder] + argv
+    code = climain.main(argv, out, err)
+    return code, out.getvalue(), err.getvalue()
+
+
+def js(*args, folder=None) -> tuple[int, dict]:
+    code, out, _ = run(*args, "--json", folder=folder)
+    return code, json.loads(out)
+
+
+@pytest.fixture
+def proj(new_project, monkeypatch):
+    monkeypatch.setenv("R3V_AUTHOR", "yi")
+    monkeypatch.setattr(livecheck, "open_set", lambda root: "")  # Live isn't running in tests
+    root = new_project()
+    assert js("init", folder=root)[0] == 0
+    return root
+
+
+def test_envelope_and_init(new_project, monkeypatch):
+    monkeypatch.setenv("R3V_AUTHOR", "yi")
+    root = new_project()
+    code, r = js("init", folder=root)
+    assert code == 0 and r["schema"] == 1 and r["ok"] and r["command"] == "init"
+    assert r["result"]["project"] == "Song" and r["result"]["connected"] is False
+    code, r = js("init", folder=root)
+    assert code == 1 and not r["ok"] and r["error"]["code"] == "error" and r["error"]["exit"] == 1
+
+
+def test_not_a_project(tmp_path):
+    code, r = js("status", folder=str(tmp_path))
+    assert code == 6 and r["error"]["code"] == "not_a_project" and r["error"]["hint"]
+
+
+def test_usage_errors(proj):
+    code, r = js("commit", folder=proj)  # no message
+    assert code == 2 and r["error"]["code"] == "usage"
+    code, r = js("frobnicate", folder=proj)
+    assert code == 2 and r["error"]["code"] == "usage"
+    code, r = js("merge", "x", "--resolve", "nonsense", folder=proj)
+    assert code == 2 and r["error"]["code"] == "usage"
+    code, _, _ = run("--help")
+    assert code == 0
+
+
+def test_status_commit_log(proj):
+    code, r = js("status", folder=proj)
+    res = r["result"]
+    assert code == 0 and res["branch"] == "main" and res["version"] == "" and res["team"] is None
+    assert {c["status"] for c in res["changes"]} == {"added"}
+    code, r = js("commit", "-m", "First version", "-m", "The details.", folder=proj)
+    res = r["result"]
+    assert res["action"] == "local" and res["shared"] is False and res["warnings"][0]["code"] == "not_connected"
+    first = res["saved"]
+    assert first["message"] == "First version\n\nThe details." and first["parents"] == [] and first["made_on"] == "main"
+    code, r = js("commit", "-m", "again", folder=proj)
+    assert r["result"]["action"] == "nothing-changed" and r["result"]["saved"] is None
+    shutil.copy(LIVE / "Split-A.als", os.path.join(proj, "Song.als"))
+    code, r = js("status", folder=proj)
+    (c,) = r["result"]["changes"]
+    assert c["path"] == "Song.als" and c["status"] == "modified" and c["set_changes"] and c["weight"]
+    js("commit", "-m", "Split A", folder=proj)
+    code, r = js("log", folder=proj)
+    vs = r["result"]["versions"]
+    assert [v["message"] for v in vs] == ["Split A", "First version\n\nThe details."]
+    assert vs[0]["branches"] == ["main"] and vs[1]["id"] == first["id"]
+    code, r = js("log", "-n", "1", folder=proj)
+    assert len(r["result"]["versions"]) == 1
+
+
+def test_commit_paths(proj):
+    js("commit", "-m", "first", folder=proj)
+    write(proj, "a.txt", "a")
+    write(proj, "b/c.txt", "c")
+    code, r = js("commit", "-m", "b only", "b", folder=proj)
+    assert code == 0
+    code, r = js("status", folder=proj)
+    assert [c["path"] for c in r["result"]["changes"]] == ["a.txt"]
+    code, r = js("commit", "-m", "x", "nowhere", folder=proj)
+    assert code == 2
+
+
+def test_branches_switch_merge(proj):
+    js("commit", "-m", "first", folder=proj)
+    code, r = js("branch", "new", "idea", folder=proj)
+    assert r["result"] == {"op": "new", "key": "idea", "name": "idea", "agent": False, "head": r["result"]["head"]}
+    write(proj, "idea.txt", "x")
+    js("commit", "-m", "idea work", folder=proj)
+    code, r = js("branch", folder=proj)
+    bs = {b["name"]: b for b in r["result"]["branches"]}
+    assert bs["idea"]["current"] and not bs["main"]["current"] and bs["idea"]["latest"]["message"] == "idea work"
+    write(proj, "draft.txt", "not committed")
+    code, r = js("switch", "main", folder=proj)
+    res = r["result"]
+    assert res["branch"] == "main" and res["parked"]["branch"] == "idea" and res["parked"]["files"] == 1
+    code, r = js("parked", folder=proj)
+    assert [p["branch"] for p in r["result"]["parked"]] == ["idea"]
+    code, r = js("merge", "idea", "--preview", folder=proj)
+    assert r["result"]["action"] == "merge" and r["result"]["message"].startswith("Merge idea: 1 version")
+    code, r = js("merge", "idea", folder=proj)
+    assert code == 0 and r["result"]["action"] == "merged" and r["result"]["saved"]["parents"]
+    code, r = js("switch", "nope", folder=proj)
+    assert code == 1 and r["error"]["code"] == "error"
+    code, r = js("switch", "ide", folder=proj)
+    assert r["error"]["suggestion"] == "idea"
+
+
+def test_merge_conflict_exit_and_resolve(proj):
+    js("commit", "-m", "v2", folder=proj)
+    js("branch", "new", "b", folder=proj)
+    shutil.copy(LIVE / "Split-B.als", os.path.join(proj, "Song.als"))
+    js("commit", "-m", "B", folder=proj)
+    js("switch", "main", folder=proj)
+    shutil.copy(LIVE / "Split-A.als", os.path.join(proj, "Song.als"))
+    js("commit", "-m", "A", folder=proj)
+    code, r = js("merge", "b", folder=proj)
+    assert code == 3 and r["error"]["code"] == "merge_conflict"
+    (c,) = r["error"]["conflicts"]
+    assert c["key"] == "Song.als#track:14" and c["can_keep_both"] is True
+    code, r = js("merge", "b", "--resolve", "Song.als#track:14=theirs", folder=proj)
+    assert code == 0 and r["result"]["action"] == "merged"
+
+
+def test_goto_and_back(proj):
+    js("commit", "-m", "a", folder=proj)
+    write(proj, "x.txt", "x")
+    code, r = js("commit", "-m", "b", folder=proj)
+    b = r["result"]["saved"]["id"]
+    code, r = js("goto", "HEAD~1", folder=proj)
+    assert r["result"]["older"] is True and not os.path.exists(os.path.join(proj, "x.txt"))
+    code, r = js("status", folder=proj)
+    assert r["result"]["on_older_version"] and r["result"]["latest"] == b
+    code, r = js("commit", "-m", "no", folder=proj)
+    write(proj, "y.txt", "y")
+    code, r = js("commit", "-m", "no", folder=proj)
+    assert r["error"]["code"] == "on_older_version"
+    code, r = js("goto", "latest", "--force", folder=proj)
+    assert r["result"]["older"] is False and os.path.exists(os.path.join(proj, "x.txt"))
+
+
+def test_live_open_refuses(proj, monkeypatch):
+    js("commit", "-m", "a", folder=proj)
+    js("branch", "new", "idea", folder=proj)
+    js("switch", "main", folder=proj)
+    monkeypatch.setattr(livecheck, "open_set", lambda root: "Song.als")
+    code, r = js("switch", "idea", folder=proj)
+    assert code == 4 and r["error"]["code"] == "set_open_in_live" and r["error"]["set"] == "Song.als"
+    monkeypatch.setattr(livecheck, "open_set", lambda root: "?")
+    code, r = js("goto", "HEAD", folder=proj)
+    assert code == 4 and "set" not in r["error"]
+    code, r = js("switch", "idea", "--force", folder=proj)
+    assert code == 0
+
+
+def test_busy(proj):
+    from abletoncommit.project import Repo
+
+    js("commit", "-m", "a", folder=proj)
+    release = Repo.open(proj).lock(0, "test")
+    try:
+        write(proj, "x.txt", "x")
+        code, r = js("--wait", "0.1", "commit", "-m", "x", folder=proj)
+        assert code == 5 and r["error"]["code"] == "project_busy" and r["error"]["holder"]["command"] == "test"
+        code, r = js("status", folder=proj)  # reading: as it is, busy
+        assert code == 0 and r["result"]["busy"] is True
+    finally:
+        release()
+
+
+def test_recovers_a_switch_left_half_way(proj):
+    js("commit", "-m", "a", folder=proj)
+    write(proj, "x.wav", "x")
+    code, r = js("commit", "-m", "b", folder=proj)
+    b = r["result"]["saved"]["id"]
+    js("goto", "HEAD~1", folder=proj)
+    # A switch to b stopped: the record says so, the files are partly b's.
+    open(os.path.join(proj, ".r3v", "switching"), "w").write(b + "\n")
+    write(proj, "x.wav", "x")
+    code, r = js("status", folder=proj)
+    assert r["result"]["recovered"]["action"] == "restored"
+    assert r["result"]["changes"] == [] and not os.path.exists(os.path.join(proj, "x.wav"))
+
+
+def test_diff(proj):
+    write(proj, "lyrics.txt", "a\nb\n")
+    js("commit", "-m", "a", folder=proj)
+    write(proj, "lyrics.txt", "a\nB\n")
+    shutil.copy(LIVE / "Split-A.als", os.path.join(proj, "Song.als"))
+    code, r = js("diff", folder=proj)
+    files = {f["path"]: f for f in r["result"]["files"]}
+    assert files["lyrics.txt"]["added"] == 1 and files["lyrics.txt"]["removed"] == 1
+    assert files["Song.als"]["kind"] == "set" and files["Song.als"]["set_changes"]
+    code, r = js("commit", "-m", "b", folder=proj)
+    code, r = js("diff", "--from", "HEAD~1", "--to", "HEAD", "lyrics.txt", folder=proj)
+    assert [f["path"] for f in r["result"]["files"]] == ["lyrics.txt"]
+
+
+def test_discard_and_verify_and_export(proj, tmp_path):
+    js("commit", "-m", "a", folder=proj)
+    write(proj, "junk.txt", "x")
+    code, r = js("discard", "--preview", folder=proj)
+    assert r["result"]["discarded"] == [{"path": "junk.txt", "status": "added"}] and os.path.exists(
+        os.path.join(proj, "junk.txt"))
+    js("discard", folder=proj)
+    assert not os.path.exists(os.path.join(proj, "junk.txt"))
+    code, r = js("verify", folder=proj)
+    assert code == 0 and r["result"]["open_problems"] == 0 and r["result"]["versions"] == 1
+    out = tmp_path / "copy"
+    code, r = js("export", "HEAD", str(out), folder=proj)
+    assert code == 0 and (out / "Song.als").exists()
+    # Damage: verify says so (exit 1, code verify_problems).
+    from abletoncommit.project import Repo
+
+    r0 = Repo.open(proj)
+    h = next(iter(r0.store.list()))
+    os.chmod(r0.store.path(h), 0o644)
+    open(r0.store.path(h), "ab").write(b"damage")
+    code, r = js("verify", folder=proj)
+    assert code == 1 and r["error"]["code"] == "verify_problems" and r["error"]["details"]["problems"]
+
+
+def test_branch_ops_json(proj):
+    js("commit", "-m", "a", folder=proj)
+    js("branch", "new", "idea", folder=proj)
+    js("switch", "main", folder=proj)
+    assert js("branch", "archive", "idea", folder=proj)[1]["result"] == {"op": "archive", "key": "idea"}
+    assert [b["name"] for b in js("branch", "archived", folder=proj)[1]["result"]["archived"]] == ["idea"]
+    assert js("branch", "unarchive", "idea", folder=proj)[1]["result"]["op"] == "unarchive"
+    code, r = js("branch", "delete", "idea", folder=proj)
+    assert code == 1 and "archive" in r["error"]["message"]
+    code, r = js("branch", "new", folder=proj)
+    assert code == 2
+
+
+def test_text_output(proj):
+    code, out, _ = run("status", folder=proj)
+    assert code == 0 and "added" in out and "Song.als" in out
+    run("commit", "-m", "first", folder=proj)
+    code, out, _ = run("log", folder=proj)
+    assert "first" in out and "you are here" in out
+    code, out, err = run("switch", "nope", folder=proj)
+    assert code == 1 and err.startswith("error:")
+    code, out, _ = run("version")
+    assert out.startswith("acm ")
+
+
+def test_no_json_for_serve(proj):
+    code, r = js("serve", folder=proj)
+    assert code == 2
+
+
+def test_classify():
+    from abletoncommit.project import Busy, NotRepo
+    from abletoncommit.store.manifest import NewerFormatError
+
+    assert o.classify(NotRepo()).exit == 6
+    assert o.classify(Busy()).exit == 5
+    assert o.classify(NewerFormatError()).code == "newer_version_needed"
+    assert o.classify(ValueError("x")).code == "error"
