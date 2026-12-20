@@ -148,6 +148,19 @@ def test_switching_parks_per_branch(repo):
     assert repo.parked_sets() == []
 
 
+def test_switching_back_clears_the_parked_record_with_spaces_in_the_name(repo):
+    """A local branch may have spaces ("faster idea"): bringing its parked
+    changes back must still drop their record (found in Live)."""
+    snap(repo, "a")
+    repo.create_branch("faster idea")
+    write(repo.root, "draft.txt", "on idea")
+    repo.switch_branch("main")
+    assert [p["branch"] for p in repo.parked_sets()] == ["faster idea"]
+    out = repo.switch_branch("faster idea")
+    assert out["park"]["restored"] and read(repo.root, "draft.txt") == "on idea"
+    assert repo.parked_sets() == []
+
+
 def test_parked_here_already(repo):
     v1, v2 = _two_versions(repo)
     write(repo.root, "notes.txt", "a")

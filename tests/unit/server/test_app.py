@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import threading
+import time
 from urllib.parse import quote
 
 import pytest
@@ -267,3 +268,38 @@ def test_no_idle_exit_by_default():
     assert t.is_alive()
     srv.shutdown()
     srv.server_close()
+
+
+def test_live_action_closes_switches_and_reopens(client, proj, monkeypatch):
+    """From the plug-in: the set is open in Live; the engine moves Live to the
+    placeholder, switches, and opens the set again."""
+    from abletoncommit.server import livehandoff
+
+    assert client.post("/api/commit", {"project": proj, "message": "v1"})[0] == 200
+    assert client.post("/api/branch", {"project": proj, "op": "new", "name": "idea"})[0] == 200
+    showing = {"set": "Song.als"}
+    opened = []
+
+    def opener(path):
+        opened.append(path)
+        showing["set"] = "" if path.endswith(livehandoff.PLACEHOLDER) else os.path.basename(path)
+
+    monkeypatch.setattr(livehandoff, "open_in_live", opener)
+    monkeypatch.setattr(livehandoff, "make_placeholder", lambda: "/cfg/" + livehandoff.PLACEHOLDER)
+    monkeypatch.setattr(livecheck, "running", lambda: True)
+    monkeypatch.setattr(livecheck, "open_set", lambda root: showing["set"])
+    # the plain route refuses while the set is open
+    assert client.post("/api/switch", {"project": proj, "branch": "main"})[0] == 423
+    status, r = client.post("/api/live-action", {"project": proj, "action": "switch", "branch": "main"})
+    assert status == 202, r
+    for _ in range(300):
+        state = client.get("/api/live-action", project=proj)[1]["result"]
+        if state["state"] not in ("closing", "working", "reopening"):
+            break
+        time.sleep(0.01)
+    assert state["state"] == "done" and state["ok"], state
+    assert opened == ["/cfg/" + livehandoff.PLACEHOLDER, os.path.join(proj, "Song.als")]
+    assert client.get("/api/status", project=proj)[1]["result"]["branch"] == "main"
+    # shown once
+    assert client.get("/api/live-action", project=proj, seen=1)[1]["result"] is None
+    assert client.post("/api/live-action", {"project": proj, "action": "nope"})[0] == 400

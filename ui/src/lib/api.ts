@@ -3,7 +3,7 @@
 // merge, its conflicts.
 
 import type {
-  Branch, Change, Choice, CommitResult, Conflict, DiffFile, Live, MergePreview, MergeResult, Move, Parked, Project, Status,
+  Branch, HandOff, Change, Choice, CommitResult, Conflict, DiffFile, Live, MergePreview, MergeResult, Move, Parked, Project, Status,
   Version,
 } from './types'
 
@@ -106,6 +106,11 @@ export const api = {
     call<{ op: string; head: string; move?: Move }>('POST', 'branch', { project, op: 'new', name, from }),
   archiveBranch: (project: string, name: string) => call('POST', 'branch', { project, op: 'archive', name }),
   switchTo: (project: string, branch: string, force = false) => call<Move>('POST', 'switch', { project, branch, force }),
+  liveAction: (project: string, action: string, body: Record<string, unknown>) =>
+    call<HandOff>('POST', 'live-action', { project, action, ...body }),
+  liveActionState: (project: string, seen = false) =>
+    call<HandOff | null>('GET', 'live-action', { project, seen: seen ? 1 : '' }),
+  stopLiveAction: (project: string) => call<{ stopped: boolean }>('POST', 'live-action/stop', { project }),
   goto: (project: string, ref: string, force = false) => call<Move>('POST', 'goto', { project, ref, force }),
   merge: (project: string, branch: string, opts: { message?: string; strategy?: string; resolve?: Record<string, Choice>; force?: boolean } = {}) =>
     call<MergeResult>('POST', 'merge', { project, branch, ...opts }),

@@ -17,7 +17,8 @@
   }
 
   async function switchTo(b: string) {
-    await app.act(`Switching to ${b}`, () => api.switchTo(app.project, b), m => AppState.moveNote(m))
+    await app.act(`Switching to ${b}`, () => api.switchTo(app.project, b), m => AppState.moveNote(m),
+      { action: 'switch', body: { branch: b } })
   }
 
   async function archive(b: string) {

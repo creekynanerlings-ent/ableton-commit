@@ -166,3 +166,66 @@ describe('error words', () => {
     expect([other.message, other.hint]).toEqual(['as is', 'h'])
   })
 })
+
+describe('Live has the set open', () => {
+  const blocked: Route = () => [423, { ok: false, error: { code: 'set_open_in_live', message: 'x', set: 'Song.als' } }]
+
+  it('in the plug-in: asks, then hands the action to the engine', async () => {
+    window.acmPluginGetProject = async () => '/Song'
+    const calls = serve({ ...common, '/api/switch': blocked, '/api/live-action': () => [202, { action: 'switch', state: 'closing', set: 'Song.als', message: '', result: null }] })
+    const s = new AppState()
+    s.project = '/Song'
+    const going = s.act('Switching to main', async () => {
+      const { api } = await import('./api')
+      return api.switchTo('/Song', 'main')
+    }, undefined, { action: 'switch', body: { branch: 'main' } })
+    await waitFor(() => expect(s.asking?.set).toBe('Song'))
+    s.asking!.answer(true)
+    await going
+    const sent = calls.find(c => c.path === '/api/live-action')
+    expect(sent?.body).toEqual({ project: '/Song', action: 'switch', branch: 'main' })
+    expect(s.handoff?.state).toBe('closing')
+  })
+
+  it('answering Cancel changes nothing', async () => {
+    window.acmPluginGetProject = async () => '/Song'
+    const calls = serve({ ...common, '/api/switch': blocked })
+    const s = new AppState()
+    s.project = '/Song'
+    const { api } = await import('./api')
+    const going = s.act('Switching', () => api.switchTo('/Song', 'main'), undefined, { action: 'switch', body: { branch: 'main' } })
+    await waitFor(() => expect(s.asking).not.toBeNull())
+    s.asking!.answer(false)
+    await going
+    expect(calls.some(c => c.path === '/api/live-action')).toBe(false)
+    expect(s.handoff).toBeNull()
+  })
+
+  it('in a browser: says so, no hand-off', async () => {
+    serve({ ...common, '/api/switch': blocked })
+    const s = new AppState()
+    s.project = '/Song'
+    const { api } = await import('./api')
+    await expect(s.act('Switching', () => api.switchTo('/Song', 'main'), undefined, { action: 'switch', body: { branch: 'main' } })).rejects.toThrow()
+    expect(s.asking).toBeNull()
+    expect(s.toasts[0].text).toContain('is open in Live')
+  })
+
+  it('says how it went when the set is back, once', async () => {
+    window.acmPluginGetProject = async () => '/Song'
+    let seen = false
+    const calls = serve({
+      ...common,
+      '/api/live-action': url => {
+        if (url.searchParams.get('seen')) seen = true
+        return [200, seen ? null : { action: 'switch', state: 'done', set: 'Song.als', message: '', ok: true, result: { ok: true, result: { branch: 'main', to: 'abc', older: false, relinked: [] } } }]
+      },
+    })
+    const s = new AppState()
+    await s.open('/Song')
+    expect(s.toasts.map(t => t.text)).toContain('On main')
+    expect(calls.some(c => c.path === '/api/live-action')).toBe(true)
+    await s.followHandOff()
+    expect(s.toasts.filter(t => t.text === 'On main')).toHaveLength(1)
+  })
+})

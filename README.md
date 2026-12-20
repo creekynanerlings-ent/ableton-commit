@@ -52,6 +52,16 @@ open in Live) and remembers it in the set; then it shows what changed since
 your last version, a commit box, the history and branches. It starts the
 engine itself and the engine stops on its own a while after Live closes.
 
+Switching branches, going back to a version, merging, bringing back parked
+changes and discarding work from the plug-in while Live runs: Live keeps the
+open set in memory and would save it over the files, so after you confirm,
+the engine moves Live to a blank set (Live asks whether to save unsaved
+edits: Save keeps them, parked or brought along like any uncommitted change;
+Cancel keeps the set, then press Stop), does it, and opens the set again.
+Playback stops for those few seconds. Open the plug-in's window again to see
+how it went. Live re-saves its internal ids even without edits; such a save
+is put back rather than parked.
+
 Live's VST3 system folders must be on (Preferences > Plug-Ins, the default).
 The installers are unsigned for now: a downloaded one needs right-click >
 Open on macOS, "Run anyway" on Windows.

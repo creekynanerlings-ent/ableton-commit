@@ -119,3 +119,14 @@ export interface Live {
 }
 
 export type Choice = 'ours' | 'theirs' | 'both'
+
+/** The engine moving Live off the set, rewriting the files and opening the
+ * set again (an action from the plug-in while Live has the set open). */
+export interface HandOff {
+  action: string
+  state: 'closing' | 'working' | 'reopening' | 'done' | 'failed' | 'cancelled'
+  set: string
+  message: string
+  ok: boolean
+  result: { ok: boolean; result?: any; error?: { message: string } } | null
+}

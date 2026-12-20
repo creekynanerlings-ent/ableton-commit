@@ -5,8 +5,10 @@
   import BranchesView from './BranchesView.svelte'
   import ChangesView from './ChangesView.svelte'
   import HistoryView from './HistoryView.svelte'
+  import LiveHandOff from './LiveHandOff.svelte'
   import { short } from './format'
   import { app } from './state.svelte'
+  import { bridge } from './bridge'
 
   let { onchange }: { onchange?: () => void } = $props()
 
@@ -39,11 +41,14 @@
 {:else if app.error}
   <div class="banner error">{app.error.message}</div>
 {/if}
+<LiveHandOff />
 {#if app.liveBlocks}
   <div class="banner live">
     {app.liveBlocks === '?'
       ? 'Ableton Live is running. Save and close the set before switching, going back or merging: Live would save over the files.'
-      : `${app.liveBlocks} is open in Live. Save and close it before switching, going back or merging.`}
+      : bridge.present
+        ? `${app.liveBlocks.replace(/\.als$/i, '')} is open in Live: switching, going back or merging closes it for a moment and opens it again.`
+        : `${app.liveBlocks} is open in Live. Save and close it before switching, going back or merging.`}
   </div>
 {/if}
 {#if app.status?.recovered}

@@ -23,7 +23,8 @@
 
   async function gotoVersion(v: Version) {
     const latest = app.versions[0]?.id === v.id
-    await app.act('Going to that version', () => api.goto(app.project, latest ? 'latest' : v.id), m => AppState.moveNote(m))
+    await app.act('Going to that version', () => api.goto(app.project, latest ? 'latest' : v.id), m => AppState.moveNote(m),
+      { action: 'goto', body: { ref: latest ? 'latest' : v.id } })
   }
 
   async function exportCopy(v: Version) {

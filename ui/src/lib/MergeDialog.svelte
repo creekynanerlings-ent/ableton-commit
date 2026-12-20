@@ -29,7 +29,8 @@
     busy = true
     try {
       await app.act('Merging', () => api.merge(app.project, branch, { message, resolve: { ...choices } }),
-        r => r.action === 'up-to-date' ? `${branch} has nothing new for you` : `Merged ${branch}`)
+        r => r.action === 'up-to-date' ? `${branch} has nothing new for you` : `Merged ${branch}`,
+        { action: 'merge', body: { branch, message, resolve: { ...choices } } })
       onclose()
     } catch (e) {
       const err = e as ApiError

@@ -1,0 +1,250 @@
+"""Rewriting a project's files while Live has one of its sets open (from the
+plug-in, which lives inside that set).
+
+Live keeps the open set in memory and would save it over rewritten files, and
+nothing outside Live can make it load the files again in place. So the engine
+(which outlives the set) hands off:
+
+1. opens a blank placeholder set in the running Live: if the project's set
+   has unsaved edits, Live itself asks whether to save them, before anything
+   is rewritten (Cancel keeps the set; the hand-off then waits until stopped);
+2. waits until Live no longer shows a set of the project;
+3. puts back sets Live saved with no change of their own (Live re-saves its
+   internal ids, so its prompt shows up even without edits), then runs the
+   action as the command line does (parking, relinking, conflicts unchanged);
+4. opens the set again, and keeps the outcome for the page.
+"""
+
+from __future__ import annotations
+
+import glob
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Callable
+
+from ..platform import livecheck
+
+PLACEHOLDER = "Ableton Commit – switching.als"
+
+# What the page may ask for, and the command it runs.
+ACTIONS = {
+    "switch": lambda b: ["switch", _need(b, "branch")],
+    "goto": lambda b: ["goto", _need(b, "ref")],
+    "merge": lambda b: ["merge", _need(b, "branch"), *(["-m", str(b["message"])] if b.get("message") else []),
+                        *_resolutions(b)],
+    "parked": lambda b: ["parked", _need(b, "op"), _need(b, "place")],
+    "discard": lambda b: ["discard", *[str(p) for p in b.get("paths", [])], *(["--all"] if b.get("all") else [])],
+    "branch": lambda b: ["branch", _need(b, "op"), _need(b, "name"), *(["--from", str(b["from"])] if b.get("from") else [])],
+}
+
+ACTIVE = ("closing", "working", "reopening")
+
+
+class HandOffError(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _need(b: dict, k: str) -> str:
+    v = b.get(k)
+    if not isinstance(v, str) or not v:
+        raise HandOffError("usage", f"{k} is required")
+    return v
+
+
+def _resolutions(b: dict) -> list[str]:
+    out: list[str] = []
+    if b.get("strategy"):
+        out += ["--strategy", str(b["strategy"])]
+    for k, v in (b.get("resolve") or {}).items():
+        out += ["--resolve", f"{k}={v}"]
+    return out
+
+
+@dataclass
+class Job:
+    project: str
+    action: str
+    argv: list[str]
+    state: str = "closing"  # closing, working, reopening, done, failed, cancelled
+    set: str = ""  # the project's set Live had open
+    result: dict | None = None  # the command's JSON
+    message: str = ""
+    seen: bool = False  # the page has shown the outcome
+    stop: threading.Event = field(default_factory=threading.Event)
+
+    def public(self) -> dict:
+        return {"action": self.action, "state": self.state, "set": self.set, "message": self.message,
+                "ok": self.state == "done" and bool(self.result and self.result.get("ok")),
+                "result": self.result}
+
+
+class HandOffs:
+    """One hand-off at a time per project; its outcome until the page read it."""
+
+    def __init__(self, run: Callable[[list[str]], tuple[int, dict]], opener: Callable[[str], None] | None = None,
+                 placeholder: Callable[[], str] | None = None, timeout: float = 300, tick: float = 0.5) -> None:
+        self.run = run
+        self._opener = opener
+        self._placeholder = placeholder
+        self.timeout = timeout
+        self.tick = tick
+        self.jobs: dict[str, Job] = {}
+        self.lock = threading.Lock()
+
+    def start(self, project: str, action: str, body: dict) -> Job:
+        if action not in ACTIONS:
+            raise HandOffError("usage", f"unknown action {action!r}")
+        argv = ACTIONS[action](body)
+        with self.lock:
+            old = self.jobs.get(project)
+            if old and old.state in ACTIVE:
+                raise HandOffError("project_busy", "Ableton Commit is already handing this project over to Live")
+            job = self.jobs[project] = Job(project, action, argv)
+        threading.Thread(target=self._go, args=(job,), daemon=True).start()
+        return job
+
+    def opener(self, path: str) -> None:
+        (self._opener or open_in_live)(path)
+
+    def placeholder(self) -> str:
+        return (self._placeholder or make_placeholder)()
+
+    def get(self, project: str) -> Job | None:
+        return self.jobs.get(project)
+
+    def seen(self, project: str) -> None:
+        j = self.jobs.get(project)
+        if j and j.state not in ACTIVE:
+            j.seen = True
+
+    def stop(self, project: str) -> bool:
+        """Stops a hand-off still waiting for Live to let go of the set."""
+        j = self.jobs.get(project)
+        if not j or j.state != "closing":
+            return False
+        j.stop.set()
+        return True
+
+    # --- the hand-off ---
+
+    def _go(self, job: Job) -> None:
+        try:
+            self._steps(job)
+        except HandOffError as e:
+            job.state, job.message = "failed", str(e)
+        except Exception as e:  # pragma: no cover - reported to the page, not lost
+            job.state, job.message = "failed", f"{type(e).__name__}: {e}"
+
+    def _steps(self, job: Job) -> None:
+        root = job.project
+        job.set = livecheck.open_set(root)
+        if job.set == "?":
+            job.state = "failed"
+            job.message = ("Ableton Commit can't tell which set Live has open (it may need Accessibility "
+                           "permission in System Settings), so it can't close it safely.")
+            return
+        if job.set:
+            self.opener(self.placeholder())
+            deadline = time.monotonic() + self.timeout
+            while livecheck.open_set(root) not in ("",):
+                if job.stop.is_set() or time.monotonic() > deadline:
+                    job.state = "cancelled"
+                    job.message = "Live kept the set open: nothing changed."
+                    return
+                time.sleep(self.tick)
+        job.state = "working"
+        self._put_back_resaved(root)
+        _, job.result = self.run(["-C", root, *job.argv])
+        if not job.result.get("ok"):
+            job.message = job.result.get("error", {}).get("message", "it didn't work")
+        if job.set:
+            job.state = "reopening"
+            again = reopen_target(root, job.set)
+            if again:
+                self.opener(again)
+            elif not job.message:
+                job.message = f"{job.set} isn't in this version: open a set of the project in Live."
+        job.state = "done" if job.result.get("ok") else "failed"
+
+    def _put_back_resaved(self, root: str) -> None:
+        """Sets Live saved without a change of their own (it rewrites its
+        internal ids on every save): back to their committed version, so
+        they aren't parked or block a merge."""
+        _, env = self.run(["-C", root, "diff"])
+        if not env.get("ok"):
+            return
+        same = [f["path"] for f in env.get("result", {}).get("files", [])
+                if f.get("kind") == "set" and f.get("status") == "modified"
+                and f.get("set_changes") == ["(no changes)"]]
+        if same:
+            self.run(["-C", root, "discard", *same])
+
+
+def reopen_target(root: str, was: str) -> str:
+    """The set to open again: the one that was open, else the project's only set."""
+    if os.path.isfile(os.path.join(root, was)):
+        return os.path.join(root, was)
+    sets = glob.glob(os.path.join(glob.escape(root), "*.als"))
+    return sets[0] if len(sets) == 1 else ""
+
+
+def live_app() -> str:
+    """The running Live: its .app on macOS, its .exe on Windows ("" if none)."""
+    for pid in livecheck._live_pids():
+        try:
+            import psutil
+
+            exe = psutil.Process(pid).exe()
+        except Exception:  # pragma: no cover
+            continue
+        if sys.platform == "darwin" and ".app/" in exe:
+            return exe[: exe.index(".app/") + 4]
+        return exe
+    return ""
+
+
+def make_placeholder() -> str:
+    """A blank set to move Live to: Live's own default set, copied (fresh,
+    unmodified each time) next to the app's settings."""
+    from . import registry
+
+    app = live_app()
+    found = ""
+    if app:
+        base = os.path.dirname(app) if app.lower().endswith(".exe") else app
+        known = [os.path.join(base, "Contents", "App-Resources", "Builtin", "Templates", "DefaultLiveSet.als"),
+                 os.path.join(base, "Resources", "Builtin", "Templates", "DefaultLiveSet.als"),
+                 os.path.join(os.path.dirname(base), "Resources", "Builtin", "Templates", "DefaultLiveSet.als")]
+        found = next((k for k in known if os.path.isfile(k)), "")
+        if not found:  # (another layout: look, once)
+            hits = glob.glob(os.path.join(glob.escape(base), "**", "DefaultLiveSet.als"), recursive=True)
+            found = hits[0] if hits else ""
+    if not found:
+        raise HandOffError("error", "Live's blank set wasn't found, so Live can't be moved off the set")
+    folder = os.path.join(registry.config_dir(), "Switching")
+    os.makedirs(folder, exist_ok=True)
+    target = os.path.join(folder, PLACEHOLDER)
+    shutil.copyfile(found, target)
+    return target
+
+
+def open_in_live(path: str) -> None:  # pragma: no cover - opens a set in Live
+    """Opens a set in the Live that is running (not whichever Live the system
+    would pick)."""
+    app = live_app()
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", "-a", app, path] if app else ["open", path])
+    elif sys.platform == "win32":
+        if app:
+            subprocess.Popen([app, path], close_fds=True)
+        else:
+            os.startfile(path)  # type: ignore[attr-defined]
+    else:
+        subprocess.Popen(["xdg-open", path])

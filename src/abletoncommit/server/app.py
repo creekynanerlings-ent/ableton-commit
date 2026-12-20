@@ -30,7 +30,7 @@ from urllib.parse import parse_qs, urlparse
 from .. import __version__
 from ..cli import main as climain
 from ..platform import livecheck
-from . import registry
+from . import livehandoff, registry
 
 HTTP_STATUS = {"usage": 400, "not_a_project": 404, "merge_conflict": 409, "set_open_in_live": 423,
                "project_busy": 503}
@@ -63,8 +63,9 @@ def _status_of(envelope: dict) -> int:
 class API:
     """The routes: (method, path) -> function(query, body) -> (status, JSON)."""
 
-    def __init__(self, port: int = 0) -> None:
+    def __init__(self, port: int = 0, handoffs: livehandoff.HandOffs | None = None) -> None:
         self.port = port
+        self.handoffs = handoffs or livehandoff.HandOffs(run_cli)
         self.routes = {
             ("GET", "/api/version"): self.version,
             ("GET", "/api/projects"): self.projects,
@@ -94,6 +95,9 @@ class API:
             ("POST", "/api/export"): self.cmd(lambda q, b: ["export", _need(b, "ref"),
                                                            *([b["folder"]] if b.get("folder") else [])]),
             ("POST", "/api/open"): self.open_file,
+            ("POST", "/api/live-action"): self.live_action,
+            ("GET", "/api/live-action"): self.live_action_state,
+            ("POST", "/api/live-action/stop"): self.live_action_stop,
         }
 
     # --- routes ---
@@ -168,6 +172,32 @@ class API:
             return 404, _error("error", f"{rel or target} isn't there")
         _open_with_system(target)
         return 200, {"ok": True, "result": {"opened": target}}
+
+    # --- while Live has the set open (from the plug-in) ---
+
+    def live_action(self, q, b):
+        """Has Live close the project's set, runs the action, and opens the
+        set again (livehandoff). Answers at once; the page follows it with
+        GET /api/live-action."""
+        project = _project(_need(b, "project"))
+        try:
+            job = self.handoffs.start(project, _need(b, "action"), b)
+        except livehandoff.HandOffError as e:
+            return HTTP_STATUS.get(e.code, 400), _error(e.code, str(e))
+        return 202, {"ok": True, "result": job.public()}
+
+    def live_action_state(self, q, b):
+        """The project's hand-off: running, or its outcome until the page
+        says it showed it (seen=1). null when there is none to show."""
+        project = _project(q.get("project", ""))
+        if q.get("seen"):
+            self.handoffs.seen(project)
+        job = self.handoffs.get(project)
+        return 200, {"ok": True, "result": None if job is None or job.seen else job.public()}
+
+    def live_action_stop(self, q, b):
+        stopped = self.handoffs.stop(_project(_need(b, "project")))
+        return 200, {"ok": True, "result": {"stopped": stopped}}
 
     # --- helpers ---
 

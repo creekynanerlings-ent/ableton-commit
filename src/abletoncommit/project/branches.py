@@ -379,12 +379,15 @@ class BranchMixin:
         path = os.path.join(self.dir, PARKED_DIR, ARRIVED_FILE)
         try:
             with open(path) as f:
-                parts = f.read().split()
+                # "<parked file> <version>": the file is named for the branch,
+                # which may have spaces (R3V splits on all whitespace; its
+                # branch names have none).
+                name, _, version = f.read().strip().rpartition(" ")
         except OSError:
             return
-        if len(parts) == 2 and parts[1] == self.head() and not self.unfinished_switch():
+        if name and version == self.head() and not self.unfinished_switch():
             try:
-                os.remove(os.path.join(self.dir, PARKED_DIR, parts[0]))
+                os.remove(os.path.join(self.dir, PARKED_DIR, name))
             except FileNotFoundError:
                 pass
         os.remove(path)

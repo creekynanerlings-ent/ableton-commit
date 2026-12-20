@@ -16,16 +16,19 @@
 
   async function discard(c: Change) {
     if (!confirm(`Throw away your changes to ${c.path}? This can't be undone.`)) return
-    await app.act('Discarding', () => api.discard(app.project, [c.path], !!app.liveBlocks), () => `Discarded ${c.path}`)
+    await app.act('Discarding', () => api.discard(app.project, [c.path]), () => `Discarded ${c.path}`,
+      { action: 'discard', body: { paths: [c.path] } })
   }
 
   async function bring(place: string) {
-    await app.act('Bringing changes back', () => api.bringParked(app.project, place), () => 'Parked changes are back')
+    await app.act('Bringing changes back', () => api.bringParked(app.project, place), () => 'Parked changes are back',
+      { action: 'parked', body: { op: 'bring', place } })
   }
 
   async function dropParked(place: string) {
     if (!confirm('Throw these parked changes away? This can\'t be undone.')) return
-    await app.act('Discarding parked changes', () => api.discardParked(app.project, place), () => 'Parked changes discarded')
+    await app.act('Discarding parked changes', () => api.discardParked(app.project, place), () => 'Parked changes discarded',
+      { action: 'parked', body: { op: 'discard', place } })
   }
 </script>
 
@@ -33,7 +36,8 @@
   {#if older}
     <div class="banner past">
       You're looking at an older version ({short(app.status?.version ?? '')}). Commits go on the latest one.
-      <button onclick={() => app.act('Going back', () => api.goto(app.project, 'latest'), () => 'Back on the latest version')}>
+      <button onclick={() => app.act('Going back', () => api.goto(app.project, 'latest'), () => 'Back on the latest version',
+        { action: 'goto', body: { ref: 'latest' } })}>
         Back to latest
       </button>
     </div>
