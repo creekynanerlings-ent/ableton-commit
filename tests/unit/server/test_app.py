@@ -221,3 +221,49 @@ def test_page_not_built(client, tmp_path, monkeypatch):
 def test_version(client):
     status, r = client.get("/api/version")
     assert status == 200 and r["result"]["version"]
+
+
+def test_current_project_follows_live(client, proj, monkeypatch):
+    monkeypatch.setattr(livecheck, "running", lambda: True)
+    monkeypatch.setattr(livecheck, "open_set", lambda root: "Song.als" if root == proj else "")
+    assert client.get("/api/current")[1]["result"] == {"project": proj}
+    monkeypatch.setattr(livecheck, "open_set", lambda root: "?")  # can't tell: none
+    assert client.get("/api/current")[1]["result"] == {"project": ""}
+    monkeypatch.setattr(livecheck, "running", lambda: False)
+    assert client.get("/api/current")[1]["result"] == {"project": ""}
+
+
+def test_open_app(client, monkeypatch):
+    opened = []
+    monkeypatch.setattr(appmod, "_open_url", opened.append)
+    status, r = client.post("/api/open-app", {"tab": "history"})
+    assert status == 200 and opened == [f"http://127.0.0.1:{client.port}/?view=app&tab=history"]
+    client.post("/api/open-app", {"tab": "<script>"})
+    assert opened[-1] == f"http://127.0.0.1:{client.port}/?view=app"
+
+
+def test_idle_exit_stops_once_nothing_asks():
+    import time
+
+    srv = appmod.make_server(0, idle_exit=0.6)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    c = Client(srv.server_address[1])
+    for _ in range(4):  # asked every 0.3 s: stays up
+        assert c.get("/api/version")[0] == 200
+        time.sleep(0.3)
+    t.join(timeout=5)  # then nobody asks: it stops
+    assert not t.is_alive()
+    srv.server_close()
+
+
+def test_no_idle_exit_by_default():
+    import time
+
+    srv = appmod.make_server(0)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    time.sleep(0.3)
+    assert t.is_alive()
+    srv.shutdown()
+    srv.server_close()

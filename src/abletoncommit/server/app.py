@@ -20,6 +20,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -62,13 +63,16 @@ def _status_of(envelope: dict) -> int:
 class API:
     """The routes: (method, path) -> function(query, body) -> (status, JSON)."""
 
-    def __init__(self) -> None:
+    def __init__(self, port: int = 0) -> None:
+        self.port = port
         self.routes = {
             ("GET", "/api/version"): self.version,
             ("GET", "/api/projects"): self.projects,
             ("POST", "/api/projects"): self.add_project,
             ("POST", "/api/projects/remove"): self.remove_project,
             ("GET", "/api/live"): self.live,
+            ("GET", "/api/current"): self.current,
+            ("POST", "/api/open-app"): self.open_app,
             ("GET", "/api/status"): self.cmd(lambda q, b: ["status"]),
             ("GET", "/api/log"): self.cmd(lambda q, b: ["log", *(["-n", q["n"]] if q.get("n") else []),
                                                          *(["--all"] if q.get("all") else []),
@@ -127,6 +131,27 @@ class API:
         if project:
             res["open_set"] = livecheck.open_set(_project(project))
         return 200, {"ok": True, "result": res}
+
+    def current(self, q, b):
+        """The listed project whose set Live has open ("" when none, or when
+        Live's windows can't be read)."""
+        found = ""
+        if livecheck.running():
+            for p in registry.listed():
+                if not p["missing"] and livecheck.open_set(p["path"]) not in ("", "?"):
+                    found = p["path"]
+                    break
+        return 200, {"ok": True, "result": {"project": found}}
+
+    def open_app(self, q, b):
+        """Shows the whole app in the browser (from the device, whose own web
+        view can't open windows)."""
+        url = f"http://127.0.0.1:{self.port}/?view=app"
+        tab = str(b.get("tab", ""))
+        if tab in ("changes", "history", "branches"):
+            url += "&tab=" + tab
+        _open_url(url)
+        return 200, {"ok": True, "result": {"opened": url}}
 
     def open_file(self, q, b):
         """Opens a set (in Live), or shows a folder, from the project."""
@@ -220,6 +245,10 @@ def _project(path: str) -> str:
     return p
 
 
+def _open_url(url: str) -> None:  # pragma: no cover - opens a window
+    webbrowser.open(url)
+
+
 def _open_with_system(path: str) -> None:  # pragma: no cover - opens a window
     if sys.platform == "win32":
         os.startfile(path)  # type: ignore[attr-defined]
@@ -258,6 +287,7 @@ class Handler(BaseHTTPRequestHandler):
         self._handle("POST")
 
     def _handle(self, method: str) -> None:
+        self.server.last_request = time.monotonic()  # (for --idle-exit)
         if not self._host_ok():
             return self._send(HTTPStatus.FORBIDDEN, _error("forbidden", "only this computer's own address"))
         url = urlparse(self.path)
@@ -327,15 +357,32 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def make_server(port: int = 8765) -> ThreadingHTTPServer:
-    handler = type("BoundHandler", (Handler,), {"api": API(), "port": port})
+def make_server(port: int = 8765, idle_exit: float = 0) -> ThreadingHTTPServer:
+    """The server on 127.0.0.1:port (0: any free port). idle_exit: stop after
+    that many seconds without a request (the plugin starts the engine; its
+    page asks every few seconds while open, so the engine goes once nothing
+    shows it)."""
+    api = API(port)
+    handler = type("BoundHandler", (Handler,), {"api": api, "port": port})
     server = ThreadingHTTPServer(("127.0.0.1", port), handler)
-    handler.port = server.server_address[1]  # (port 0: the one picked)
+    handler.port = api.port = server.server_address[1]  # (port 0: the one picked)
+    server.last_request = time.monotonic()
+    if idle_exit > 0:
+        threading.Thread(target=_stop_when_idle, args=(server, idle_exit), daemon=True).start()
     return server
 
 
-def serve(port: int = 8765, open_browser: bool = False) -> None:  # pragma: no cover - runs until stopped
-    server = make_server(port)
+def _stop_when_idle(server: ThreadingHTTPServer, idle: float) -> None:
+    step = min(1.0, idle / 4)
+    while True:
+        time.sleep(step)
+        if time.monotonic() - server.last_request >= idle:
+            server.shutdown()
+            return
+
+
+def serve(port: int = 8765, open_browser: bool = False, idle_exit: float = 0) -> None:  # pragma: no cover
+    server = make_server(port, idle_exit)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"Ableton Commit at {url}  (Ctrl+C to stop)", flush=True)
     if open_browser:

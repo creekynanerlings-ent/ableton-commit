@@ -38,7 +38,7 @@ from ..store import manifest as mf
 from . import output as o
 
 JSON_COMMANDS = {"status", "log", "commit", "init", "switch", "goto", "parked", "discard", "verify", "branch",
-                 "merge", "diff", "version", "export"}
+                 "merge", "diff", "version", "export", "device"}
 
 # Commands that read: they never wait for the project's lock.
 READING = {"status", "log", "diff", "verify", "version", "branch-list"}
@@ -110,9 +110,15 @@ def build_parser() -> Parser:
     s.add_argument("out", nargs="?", default="", metavar="FOLDER")
     sub.add_parser("verify", help="check the history on this computer")
     sub.add_parser("version", help="this program's version")
-    s = sub.add_parser("serve", help="the app: a page for the browser and the Max for Live device")
+    s = sub.add_parser("device", help="the Max for Live device: put it in Live's User Library")
+    s.add_argument("op", nargs="?", default="install", choices=["install", "build"])
+    s.add_argument("--to", default="", help="install: the folder (default: the User Library's Max Audio Effect presets); "
+                                            "build: the .amxd to write")
+    s = sub.add_parser("serve", help="the app: a page for the browser and the plugin")
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("--open", action="store_true", help="open it in the browser")
+    s.add_argument("--idle-exit", type=float, default=0, metavar="SECONDS",
+                   help="stop after this long without a request (the plugin starts it so)")
     return p
 
 
@@ -649,16 +655,37 @@ def cmd_version(args, out: o.Out) -> int:
 
 
 def cmd_serve(args, out: o.Out) -> int:
-    try:
-        from ..server.app import serve
-    except ImportError:
-        raise R3VError("the app isn't built yet (Phase 4): use the commands for now") from None
+    from ..server.app import serve
 
-    serve(args.port, open_browser=args.open)
+    serve(args.port, open_browser=args.open, idle_exit=args.idle_exit)
     return 0
 
 
-COMMANDS = {"init": cmd_init, "status": cmd_status, "diff": cmd_diff, "commit": cmd_commit, "log": cmd_log,
+def cmd_device(args, out: o.Out) -> int:
+    from .. import device
+
+    if args.op == "build":
+        if not args.to:
+            raise o.usage("usage: acm device build --to FILE.amxd")
+        with open(args.to, "wb") as f:
+            f.write(device.amxd())
+        out.result("device", {"device": os.path.abspath(args.to)}, lambda: out.text(f"wrote {args.to}"))
+        return 0
+    res = device.install(args.to)
+    if not res["acm"]:
+        out.warn("acm wasn't found on PATH: the device can't start the app itself (run `acm serve` yourself, "
+                 "or install acm so it is on PATH and run this again)")
+
+    def text():
+        out.text(f"installed the device in {res['folder']}")
+        out.text("  in Live: Browser > User Library > Presets > Audio Effects > Max Audio Effect > Ableton Commit")
+        out.text("  drop it on any track (the Main track is a good place); it starts acm serve when needed")
+
+    out.result("device", res, text)
+    return 0
+
+
+COMMANDS = {"device": cmd_device, "init": cmd_init, "status": cmd_status, "diff": cmd_diff, "commit": cmd_commit, "log": cmd_log,
             "branch": cmd_branch, "switch": cmd_switch, "goto": cmd_goto, "merge": cmd_merge, "parked": cmd_parked,
             "discard": cmd_discard, "export": cmd_export, "verify": cmd_verify, "version": cmd_version,
             "serve": cmd_serve}

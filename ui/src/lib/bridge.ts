@@ -1,0 +1,46 @@
+// The plugin around the page (the VST3's web view binds these functions on
+// window, each answering with a promise). In a browser there is none: the
+// page then works as the plain app.
+
+declare global {
+  interface Window {
+    acmPluginGetProject?: () => Promise<string>
+    acmPluginSetProject?: (path: string) => Promise<unknown>
+    acmPluginChooseFolder?: () => Promise<string>
+  }
+}
+
+export const bridge = {
+  /** The page runs inside the plugin. */
+  get present(): boolean {
+    return typeof window.acmPluginGetProject === 'function'
+  },
+
+  /** The project folder the plugin remembers (saved in the Live set): the
+   * page's ?project= first, else the plugin's. */
+  async project(): Promise<string> {
+    const asked = new URLSearchParams(location.search).get('project') || ''
+    if (asked || !window.acmPluginGetProject) return asked
+    try {
+      return (await window.acmPluginGetProject()) || ''
+    } catch {
+      return ''
+    }
+  },
+
+  /** Tells the plugin its project, for Live to save with the set. */
+  async setProject(path: string): Promise<void> {
+    if (window.acmPluginSetProject) await window.acmPluginSetProject(path)
+  },
+
+  /** A folder picked in the system's dialog ("" when cancelled, or no
+   * plugin to ask). */
+  async chooseFolder(): Promise<string> {
+    if (!window.acmPluginChooseFolder) return ''
+    try {
+      return (await window.acmPluginChooseFolder()) || ''
+    } catch {
+      return ''
+    }
+  },
+}

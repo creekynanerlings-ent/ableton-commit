@@ -15,8 +15,9 @@
       r.saved ? `Committed ${short(r.saved.id)}` : 'Nothing changed')
   }
 
+  // The device's web view can't open windows: the server opens the browser.
   function openFull() {
-    window.open(location.pathname + '?view=app', '_blank')
+    api.openApp('changes').catch(() => window.open(location.pathname + '?view=app', '_blank'))
   }
 </script>
 

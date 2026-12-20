@@ -1,0 +1,186 @@
+// Unit tests for what the plug-in decides on its own: the page's address,
+// where the engine is, asking it, starting it, and the saved state.
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "doctest.h"
+
+#include <chrono>
+#include <cstdio>
+#include <fstream>
+#include <thread>
+
+#include "engine.h"
+#include "pages.h"
+#include "state.h"
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+using namespace acm;
+
+TEST_CASE("the page's address carries the project, encoded")
+{
+    CHECK(pageUrl(8765, "") == "http://127.0.0.1:8765/?view=plugin");
+    CHECK(pageUrl(8765, "/Users/yi/Music/Song Project") ==
+          "http://127.0.0.1:8765/?view=plugin&project=%2FUsers%2Fyi%2FMusic%2FSong%20Project");
+    CHECK(pageUrl(8765, "C:\\Music\\Ünd & Co") == "http://127.0.0.1:8765/?view=plugin&project=C%3A%5CMusic%5C%C3%9Cnd%20%26%20Co");
+    CHECK(percentEncode("a-b_c.d~e") == "a-b_c.d~e");
+}
+
+TEST_CASE("the web view goes only to the engine")
+{
+    CHECK(isEngineUrl("http://127.0.0.1:8765/?view=plugin", 8765));
+    CHECK(isEngineUrl("http://localhost:8765/assets/x.js", 8765));
+    CHECK(isEngineUrl("http://127.0.0.1:8765", 8765));
+    CHECK_FALSE(isEngineUrl("http://127.0.0.1:87650/", 8765));
+    CHECK_FALSE(isEngineUrl("http://127.0.0.1:8765.evil.com/", 8765));
+    CHECK_FALSE(isEngineUrl("https://example.com/", 8765));
+    CHECK_FALSE(isEngineUrl("file:///etc/passwd", 8765));
+}
+
+TEST_CASE("where the engine may be, in order")
+{
+    auto c = engineCandidates("/B/Contents/Resources", "/env/acm", "/home/yi");
+    REQUIRE(c.size() >= 3);
+    CHECK(c[0] == "/env/acm");
+#ifdef _WIN32
+    CHECK(c[1] == "/B/Contents/Resources\\engine\\acm.exe");
+#else
+    CHECK(c[1] == "/B/Contents/Resources/engine/acm");
+    CHECK(c[2] == "/home/yi/.local/bin/acm");
+#endif
+    CHECK(engineCandidates("", "", "").size() <= 2); // (only the fixed places)
+}
+
+TEST_CASE("findEngine takes the first file there")
+{
+    auto f = std::string("acm-test-engine.tmp");
+    std::ofstream(f) << "x";
+    CHECK(findEngine({"/no/such/acm", f}) == f);
+    CHECK(findEngine({"/no/such/acm"}).empty());
+    std::remove(f.c_str());
+}
+
+namespace {
+// A one-shot HTTP server on a free port answering with `reply`.
+struct FakeServer {
+    int port = 0;
+    std::thread t;
+#ifdef _WIN32
+    SOCKET s = INVALID_SOCKET;
+#else
+    int s = -1;
+#endif
+    explicit FakeServer(std::string reply)
+    {
+#ifdef _WIN32
+        WSADATA d;
+        WSAStartup(MAKEWORD(2, 2), &d);
+#endif
+        s = socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a);
+        listen(s, 1);
+        socklen_t len = sizeof a;
+        getsockname(s, reinterpret_cast<sockaddr*>(&a), &len);
+        port = ntohs(a.sin_port);
+        t = std::thread([this, reply] {
+            auto c = accept(s, nullptr, nullptr);
+            char buf[1024];
+            recv(c, buf, sizeof buf, 0);
+            send(c, reply.data(), static_cast<int>(reply.size()), 0);
+#ifdef _WIN32
+            closesocket(c);
+#else
+            close(c);
+#endif
+        });
+    }
+    ~FakeServer()
+    {
+        t.join();
+#ifdef _WIN32
+        closesocket(s);
+#else
+        close(s);
+#endif
+    }
+};
+} // namespace
+
+TEST_CASE("asking the engine")
+{
+    {
+        FakeServer srv("HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"ok\": true}");
+        CHECK(engineAnswers(srv.port, 2000));
+    }
+    {
+        FakeServer srv("HTTP/1.0 403 Forbidden\r\n\r\n{}");
+        CHECK_FALSE(engineAnswers(srv.port, 2000));
+    }
+    // Nothing there: no answer, and quickly.
+    int free;
+    {
+        FakeServer srv("HTTP/1.0 200 OK\r\n\r\n");
+        free = srv.port;
+        engineAnswers(srv.port, 2000); // (lets the fake server end)
+    }
+    auto t0 = std::chrono::steady_clock::now();
+    CHECK_FALSE(engineAnswers(free, 400));
+    CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(2));
+}
+
+#ifndef _WIN32
+TEST_CASE("starting the engine runs it on its own, its output to the log")
+{
+    auto script = std::string("acm-test-start.sh");
+    auto log = std::string("acm-test-start.log");
+    std::remove(log.c_str());
+    {
+        std::ofstream f(script);
+        f << "#!/bin/sh\necho \"$@\"\n";
+    }
+    std::system(("chmod +x " + script).c_str());
+    REQUIRE(startEngine("./" + script, 8765, 600, log));
+    std::string line;
+    for (int i = 0; i < 50 && line.empty(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        std::ifstream in(log);
+        std::getline(in, line);
+    }
+    CHECK(line == "serve --port 8765 --idle-exit 600");
+    CHECK_FALSE(startEngine("./no-such-engine", 8765, 600, log));
+    std::remove(script.c_str());
+    std::remove(log.c_str());
+}
+#endif
+
+TEST_CASE("the saved state")
+{
+    State s{"/Users/yi/Music/Söng \"Project\""};
+    auto bytes = encodeState(s);
+    auto back = decodeState(bytes);
+    REQUIRE(back);
+    CHECK(back->project == s.project);
+    CHECK(decodeState("{}")->project.empty()); // (a newer save without it)
+    CHECK(decodeState("{\"project\": 3}")->project.empty());
+    CHECK_FALSE(decodeState("not json"));
+    CHECK_FALSE(decodeState("[1,2]"));
+    CHECK_FALSE(decodeState(""));
+}
+
+TEST_CASE("the plug-in's own pages escape what they show")
+{
+    auto p = startingPage("http://127.0.0.1:8765/?view=plugin&project=a%22b", 8765, 30000, "/tmp/<log>");
+    CHECK(p.find("&lt;log&gt;") != std::string::npos);
+    CHECK(p.find("view=plugin&amp;project=a%22b") != std::string::npos);
+    CHECK(noEnginePage("C:\\<x>").find("&lt;x&gt;") != std::string::npos);
+}

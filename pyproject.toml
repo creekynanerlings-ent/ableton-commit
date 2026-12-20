@@ -21,6 +21,7 @@ dev = [
     "pytest-cov>=5",
     "pytest-xdist>=3",
     "hypothesis>=6",
+    "pyinstaller",
 ]
 
 [build-system]

@@ -47,7 +47,9 @@ export class AppState {
 
   async start(): Promise<void> {
     await this.loadProjects()
-    const want = remembered()
+    // The project whose set is open in Live comes first; else the last one.
+    const open = await api.current().catch(() => '')
+    const want = open || remembered()
     const pick = this.projects.find(p => p.path === want && !p.missing) ?? this.projects.find(p => !p.missing)
     if (pick) await this.open(pick.path)
   }
@@ -92,8 +94,13 @@ export class AppState {
     }
   }
 
-  /** Only the status and Live: what changes while you work. */
-  async poll(): Promise<void> {
+  /** Only the status and Live: what changes while you work. With follow,
+   * a set of another listed project opened in Live brings that project up. */
+  async poll(follow = false): Promise<void> {
+    if (follow && !this.working) {
+      const open = await api.current().catch(() => '')
+      if (open && open !== this.project && this.projects.some(p => p.path === open)) return this.open(open)
+    }
     if (!this.project || this.working) return
     try {
       const [status, live] = await Promise.all([api.status(this.project), api.live(this.project)])

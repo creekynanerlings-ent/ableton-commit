@@ -70,6 +70,8 @@ export const api = {
     call<{ projects: Project[] }>('POST', 'projects', { path, init }).then(r => r.projects),
   removeProject: (path: string) => call<{ projects: Project[] }>('POST', 'projects/remove', { path }).then(r => r.projects),
   live: (project: string) => call<Live>('GET', 'live', { project }),
+  current: () => call<{ project: string }>('GET', 'current').then(r => r.project),
+  openApp: (tab = '') => call('POST', 'open-app', { tab }),
 
   status: (project: string) => call<Status>('GET', 'status', { project }),
   log: (project: string, opts: { n?: number; all?: boolean; branch?: string } = {}) =>
