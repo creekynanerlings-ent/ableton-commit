@@ -258,6 +258,58 @@ def test_merge_sets_track_by_track(repo):
     assert_clean(repo)
 
 
+def _set_value(root, tid, path, value):
+    ls = LiveSet.load(os.path.join(root, "Song.als"))
+    ls.track_by_id()[tid].elem.find(path).set("Value", value)
+    ls.save(os.path.join(root, "Song.als"))
+
+
+def _get_value(root, tid, path):
+    return LiveSet.load(os.path.join(root, "Song.als")).track_by_id()[tid].elem.find(path).attr("Value")
+
+
+VOL, PAN = "DeviceChain/Mixer/Volume/Manual", "DeviceChain/Mixer/Pan/Manual"
+DECAY = "DeviceChain/DeviceChain/Devices/Reverb/DecayTime/Manual"
+
+
+def test_merge_with_uncommitted_set_changes(repo):
+    """Live re-saves the set all the time: its uncommitted changes don't stop
+    a merge, they're merged in too (found in Live: every merge refused)."""
+    snap(repo, "v2")
+    repo.create_branch("idea")
+    _set_value(repo.root, "14", VOL, "0.25")  # the branch: the bounce track's volume
+    snap(repo, "quieter")
+    repo.switch_branch("main")
+    _set_value(repo.root, "14", DECAY, "4000")  # main: its reverb, committed
+    snap(repo, "longer reverb")
+    _set_value(repo.root, "14", PAN, "-0.5")  # main: its pan, not committed
+    res = repo.merge_branch("idea", "", MergeOptions())
+    assert res["action"] == "merged" and res.get("kept_work")
+    assert (_get_value(repo.root, "14", VOL), _get_value(repo.root, "14", DECAY),
+            _get_value(repo.root, "14", PAN)) == ("0.25", "4000", "-0.5")
+    # The pan is still an uncommitted change, on top of the merge.
+    m = repo.load(repo.head())
+    assert len(m.parents) == 2 and [c.path for c in repo.status()] == ["Song.als"]
+    snap(repo, "pan")
+    assert _get_value(repo.root, "14", PAN) == "-0.5"
+
+
+def test_merge_refused_when_uncommitted_set_change_clashes(repo):
+    snap(repo, "v2")
+    repo.create_branch("idea")
+    _set_value(repo.root, "14", VOL, "0.25")
+    snap(repo, "quieter")
+    repo.switch_branch("main")
+    _set_value(repo.root, "14", VOL, "0.7")  # the same value, not committed
+    before = open(os.path.join(repo.root, "Song.als"), "rb").read()
+    head = repo.head()
+    with pytest.raises(TouchedChanges) as e:
+        repo.merge_branch("idea", "", MergeOptions())
+    assert e.value.paths == ["Song.als"]
+    assert repo.head() == head and open(os.path.join(repo.root, "Song.als"), "rb").read() == before
+    assert not os.path.exists(os.path.join(repo.dir, "branches", "main")) or repo.branch_heads()["main"] == head
+
+
 def test_merge_text_line_by_line_and_hunks(repo):
     write(repo.root, "lyrics.txt", "a\nb\nc\nd\n")
     snap(repo, "v1")

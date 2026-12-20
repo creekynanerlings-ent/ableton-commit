@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 
 from ..als.als import LiveSet, Track
 from ..als.fingerprint import fingerprint
+from .deep import DeepMerger, ValueConflict
 from ..als.validate import ROUTING_TRACK_RE, local_pointee_ids, units, validate
 from ..als.xmltree import Node
 from ..diff.diff import GLOBAL_SECTIONS, section_elems, section_fingerprint
@@ -36,6 +37,9 @@ STRATEGIES = ("fail", "ours", "theirs", "both")
 # compared by content only.
 PLACEMENT_PATHS = ("TrackGroupId", "DeviceChain/AudioOutputRouting")
 TRACK_SKIP = ("Sends", "ClipSlotList", "Slots", "TrackGroupId", "AudioOutputRouting")
+# Inside a track merged value by value: what other units merge (sends,
+# placement) stays as ours has it here.
+DEEP_SKIP = ("Sends", "TrackGroupId", "AudioOutputRouting")
 AUTO_NUMBER_RE = re.compile(r"^\d+-")
 
 # Marks an absent unit in 3-way comparisons (fingerprints are never empty).
@@ -73,16 +77,19 @@ class Result:
 
 
 def merge(base: LiveSet, ours: LiveSet, theirs: LiveSet, strategy: str,
-          resolutions: dict[str, str] | None = None) -> Result:
+          resolutions: dict[str, str] | None = None, deep: bool = True) -> Result:
     """A 3-way merge; ours is the starting point and theirs' changes are
     applied on top. resolutions decide individual conflicts by key; strategy
-    (fail | ours | theirs | both) the others."""
+    (fail | ours | theirs | both) the others. deep merges a track both sides
+    changed value by value (deep.py); without it a track is one unit, as in
+    R3V."""
     if strategy not in STRATEGIES:
         raise ValueError(f"unknown strategy {strategy!r}")
     for k, v in (resolutions or {}).items():
         if v not in STRATEGIES:
             raise ValueError(f"unknown resolution {v!r} for {k}")
     m = _Merger(base, ours, theirs, strategy, resolutions or {})
+    m.deep = deep
     m.run()
     return m.result
 
@@ -149,6 +156,7 @@ class _Merger:
         self.next_track_id = 0
         self.by_id: dict[str, dict[str, Track]] = {}  # side -> id -> track (sides never change)
         self.fp_mem: dict[Node, str] = {}
+        self.deep = True
         for name, s in self.sides.items():
             self.by_id[name] = s.track_by_id()
             for t in s.tracks():
@@ -372,6 +380,22 @@ class _Merger:
                 self.log(f"{label}: added from theirs (id {tid} also used by ours, renumbered)")
                 continue
             what = "modified on both sides"
+            if self.deep and o is not None and t is not None:
+                # Both changed it: merge inside, value by value; a conflict
+                # only where both set the same value differently.
+                try:
+                    n = DeepMerger(self.import_node, DEEP_SKIP).merge(b.elem, o.elem, t.elem)
+                except ValueConflict as vc:
+                    what = f"both changed {vc}" if str(vc) and vc.path[1:] else what
+                else:
+                    old = merged_by_id[tid]
+                    _replace_at(tracks_elem, old, n)
+                    self.set_ident(n, self.pop_ident(old) or {})
+                    merged_by_id[tid] = n
+                    if tid in placed:
+                        placed[tid] = n
+                    self.log(f"{label}: merged (changes on both sides)")
+                    continue
             if o is None:
                 what = "deleted in ours, modified in theirs"
             elif t is None:

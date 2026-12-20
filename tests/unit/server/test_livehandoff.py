@@ -3,6 +3,7 @@ Live's windows and the opener faked."""
 
 from __future__ import annotations
 
+import os
 import time
 
 import pytest
@@ -71,7 +72,7 @@ def test_closes_runs_and_reopens(tmp_path, monkeypatch):
     h.start(root, "switch", {"branch": "main"})
     j = _wait(h, root)
     assert j.state == "done" and j.public()["ok"]
-    assert live.opened == ["/cfg/Switching/" + livehandoff.PLACEHOLDER, f"{root}/Song.als"]
+    assert live.opened == ["/cfg/Switching/" + livehandoff.PLACEHOLDER, os.path.join(root, "Song.als")]
     assert ["-C", root, "switch", "main"] in run.calls
     # the action ran after Live let go of the set, not before
     assert run.calls.index(["-C", root, "switch", "main"]) > 0
@@ -133,7 +134,7 @@ def test_action_fails_still_reopens(tmp_path, monkeypatch):
     h.start(root, "merge", {"branch": "idea"})
     j = _wait(h, root)
     assert j.state == "failed" and j.message == "commit first"
-    assert live.opened[-1] == f"{root}/Song.als"
+    assert live.opened[-1] == os.path.join(root, "Song.als")
 
 
 def test_one_at_a_time(tmp_path, monkeypatch):

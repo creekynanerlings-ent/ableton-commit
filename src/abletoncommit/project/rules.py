@@ -371,7 +371,10 @@ def core(rel: str, is_dir: bool) -> str:
             return "another version control's folder"
     base = segs[-1].lower()
     if not is_dir:
-        if base in ("desktop.ini", "thumbs.db", ".ds_store"):
+        # "Icon\r": a macOS folder's custom icon (Finder, Google Drive). Its
+        # name ends in a line break, which a version can't keep (R3V would
+        # stop at it too).
+        if base in ("desktop.ini", "thumbs.db", ".ds_store", "icon\r"):
             return "system file"
         if base.startswith(".r3v-"):
             return "R3V's temporary file"

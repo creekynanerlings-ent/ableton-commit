@@ -722,16 +722,21 @@ class BranchMixin:
                            changes: list[Change]) -> dict:
         """Merges target into HEAD while the working files have changes not
         committed: allowed when what comes in writes or deletes none of the
-        changed files, refused naming them otherwise."""
+        changed files, refused naming them otherwise. A Live Set is the
+        exception (Live re-saves it all the time): its uncommitted changes
+        are merged into what comes in, value by value, and only a value both
+        changed refuses the merge."""
         dirty = {c.path for c in changes} | {c.from_ for c in changes if c.from_}
+        sets = {c.path for c in changes if c.status == "modified" and is_set(c.path)
+                and self.rules().handler(c.path).merge == "ableton-set"}
         base = self.load(head)
         theirs = self.load(target)
         base_id = self.merge_base(head, target)
         parted = self.load(base_id) if base_id else Manifest(files=[])
-        touched_changes(dirty, parted, theirs)
+        touched_changes(dirty - sets, parted, theirs)
         merged, log = self.merge_with(head, target, opts, message)
         try:
-            touched_changes(dirty, base, merged)
+            touched_changes(dirty - sets, base, merged)
         except TouchedChanges:
             os.remove(self.snapshot_path(merged.id))
             raise
@@ -741,8 +746,14 @@ class BranchMixin:
         finally:
             self.only = only
         self.save(work)
+        try:
+            # The uncommitted changes on top of the merge: no choices here
+            # (they'd be mixed up with the merge's own), a clash refuses.
+            files, _ = self.merge_manifests(base, work, merged, MergeOptions())
+        except MergeConflict as e:
+            os.remove(self.snapshot_path(merged.id))
+            raise TouchedChanges(sorted({c.file for c in e.conflicts} & sets) or sorted(sets)) from None
         ix.save()
-        files, _ = self.merge_manifests(base, work, merged, opts)
         notes = self.put_files(files, merged.id, "work " + work.id)
         files.parents, files.message = [merged.id], "Uncommitted work with a merge around it"
         self.save(files)

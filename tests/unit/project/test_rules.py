@@ -47,6 +47,8 @@ def test_go_match_bad_pattern(bad):
 def test_core():
     assert core(".r3v/HEAD", False) and core(".git", True) and core("a/.git/x", False)
     assert core(".DS_Store", False) and core("Thumbs.db", False) and core(".r3v-123", False)
+    assert core("Icon\r", False) and core("Samples/Icon\r", False)  # macOS custom folder icon
+    assert not core("Icon", False) and not core("Icon.png", False)
     assert core("x~lock~", False) and not core("Song.als", False) and not core(".gitignore", False)
 
 

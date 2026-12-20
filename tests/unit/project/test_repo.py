@@ -100,6 +100,17 @@ def test_untracked_and_deleted(repo):
     assert got == {".r3v.yaml": "added", "notes.txt": "untracked"}
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows names can't hold a line break")
+def test_macos_folder_icon_is_left_out(repo):
+    """A folder with a custom icon (Finder, Google Drive) has an "Icon\r"
+    file: it used to stop the first commit."""
+    write(repo.root, "Icon\r", "")
+    write(repo.root, "Samples/Icon\r", "")
+    assert not any(c.path.startswith("Icon") or c.path.endswith("/Icon\r") for c in repo.status())
+    m = snap(repo, "first")
+    assert not any("Icon" in f.path for f in m.files)
+
+
 def test_broken_rules_refuse_commits(repo):
     write(repo.root, ".r3v.yaml", "rules:\n  - nope: x\n")
     repo.forget_profile()

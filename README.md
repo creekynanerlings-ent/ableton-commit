@@ -1,12 +1,16 @@
 # Ableton Commit
 
 Version control for Ableton Live projects on Windows and macOS: commit,
-history, branches, and merges of Live Sets track by track. A Python port of
+history, branches, and merges of Live Sets setting by setting. A Python port of
 [R3V](https://github.com/nonlabhq/r3v) that keeps R3V's on-disk format: R3V
 and Ableton Commit read and write the same `.r3v` folder.
 
 Work in progress: the command line, the app and the Max for Live device
 are built; teams (sharing projects) are next.
+
+**New here, or not a programmer?** Read the [User Guide](docs/user-guide.md):
+installing, adding the plug-in to a song, saving versions, going back,
+branches and merging, in plain words.
 
 ## Use
 
@@ -21,7 +25,7 @@ acm diff                          # what changed in each file
 
 acm branch new chorus-idea        # try something on a branch (changes come along)
 acm switch main                   # back to main: changes on the branch are parked
-acm merge chorus-idea             # merge it in: Live Sets track by track
+acm merge chorus-idea             # merge it in: sets merged setting by setting
 acm merge chorus-idea --strategy both   # keep both where you both changed a track
 acm goto HEAD~2                   # the project as it was two versions ago
 acm goto latest                   # and back
