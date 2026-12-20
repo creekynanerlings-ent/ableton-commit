@@ -44,13 +44,14 @@ def running() -> bool:
 
 
 def set_name(title: str) -> str:
-    """The set's name in a Live window title such as "Song - Ableton Live 12
-    Suite", "Song* - Ableton Live 12 Suite" (unsaved) or "Song [Song Project]
-    - Ableton Live 11 Suite"; "" for other windows."""
+    """The set's name in a Live window title: "Song - Ableton Live 12 Suite",
+    "Song* - Ableton Live 12 Suite" (unsaved) or "Song [Song Project] -
+    Ableton Live 11 Suite" on Windows; just "Song" (or "Song*") on macOS,
+    where Live 12 leaves its name out. Other windows of Live (plug-ins,
+    Preferences) give their own titles; they only count when a set of the
+    project has that name, so better one warning too many than one missing."""
     i = title.rfind(" - Ableton Live")
-    if i <= 0:
-        return ""
-    name = title[:i].strip()
+    name = (title[:i] if i >= 0 else title).strip()
     j = name.rfind(" [")
     if j > 0 and name.endswith("]"):
         name = name[:j]

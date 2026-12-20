@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setFetch } from './api'
 import { bridge } from './bridge'
 import PluginView from './PluginView.svelte'
+import { AppState } from './state.svelte'
 
 type Route = (url: URL, body: any) => [number, any]
 
@@ -36,6 +37,7 @@ afterEach(() => {
   delete window.acmPluginGetProject
   delete window.acmPluginSetProject
   delete window.acmPluginChooseFolder
+  delete window.acmPluginStartEngine
   setFetch((...a) => fetch(...a))
 })
 
@@ -110,5 +112,57 @@ describe('PluginView', () => {
     await fireEvent.click(start)
     await waitFor(() => expect(window.acmPluginSetProject).toHaveBeenCalledWith('/Music/New Project'))
     expect(calls.some(c => c.body?.init === true)).toBe(true)
+  })
+})
+
+describe('engine stopped', () => {
+  it('asks the plugin to start it again, then reads the project', async () => {
+    let up = false
+    window.acmPluginGetProject = async () => '/Song'
+    window.acmPluginStartEngine = vi.fn(async () => {
+      up = true
+      return true
+    })
+    const answer = (path: string) =>
+      new Response(JSON.stringify({ ok: true, result: common[path]?.(new URL(path, 'http://x'), null)[1] ?? {} }))
+    setFetch((async (input: string) => {
+      if (!up) throw new TypeError('Load failed')
+      return answer(new URL(input, 'http://127.0.0.1:8765').pathname)
+    }) as any)
+    const s = new AppState()
+    s.project = '/Song'
+    await s.poll()
+    expect(s.error?.code).toBe('unreachable')
+    expect(window.acmPluginStartEngine).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(s.status?.branch).toBe('main'), { timeout: 3000 })
+    expect(s.error).toBeNull()
+    expect(s.reviving).toBe(false)
+  })
+
+  it('in a browser just says so', async () => {
+    setFetch((async () => {
+      throw new TypeError('Load failed')
+    }) as any)
+    const s = new AppState()
+    s.project = '/Song'
+    await s.poll()
+    expect(s.error?.code).toBe('unreachable')
+    expect(s.reviving).toBe(false)
+  })
+})
+
+describe('error words', () => {
+  it('says what to do in the app, not on the command line', async () => {
+    const { ApiError } = await import('./api')
+    const e = new ApiError(409, {
+      code: 'set_open_in_live', set: 'Test Song.als',
+      message: 'switching rewrites the project\'s files, but "Test Song.als" is open (or use --force if it is not open)',
+      hint: 'ask the user to save and close the set in Live; use --force only if it is not open',
+    })
+    expect(e.message).toBe('“Test Song” is open in Live.')
+    expect(e.hint).toContain('open another set in Live')
+    expect(e.message + e.hint).not.toContain('--force')
+    const other = new ApiError(500, { code: 'something_else', message: 'as is', hint: 'h' })
+    expect([other.message, other.hint]).toEqual(['as is', 'h'])
   })
 })

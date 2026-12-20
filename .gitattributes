@@ -1,0 +1,2 @@
+# Golden files are compared byte for byte with what Go writes (LF) on every OS.
+tests/golden/*.json text eol=lf

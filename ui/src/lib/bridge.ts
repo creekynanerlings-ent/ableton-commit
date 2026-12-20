@@ -7,6 +7,7 @@ declare global {
     acmPluginGetProject?: () => Promise<string>
     acmPluginSetProject?: (path: string) => Promise<unknown>
     acmPluginChooseFolder?: () => Promise<string>
+    acmPluginStartEngine?: () => Promise<boolean>
   }
 }
 
@@ -41,6 +42,17 @@ export const bridge = {
       return (await window.acmPluginChooseFolder()) || ''
     } catch {
       return ''
+    }
+  },
+
+  /** Asks the plugin to start its engine again (it stops after being idle).
+   * False with no plugin, or when it couldn't. */
+  async startEngine(): Promise<boolean> {
+    if (!window.acmPluginStartEngine) return false
+    try {
+      return !!(await window.acmPluginStartEngine())
+    } catch {
+      return false
     }
   },
 }

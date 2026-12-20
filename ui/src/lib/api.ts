@@ -22,7 +22,25 @@ export class ApiError extends Error {
     this.conflicts = e?.conflicts || []
     this.set = e?.set || ''
     this.suggestion = e?.suggestion || ''
+    // The command line's words (`--force`, `acm ...`, hints for agents) don't
+    // fit the app: say what to do here instead.
+    const own = APP_WORDS[this.code]?.(this)
+    if (own) {
+      this.message = own[0]
+      this.hint = own[1]
+    }
   }
+}
+
+const APP_WORDS: Record<string, (e: ApiError) => [string, string]> = {
+  set_open_in_live: e => [
+    e.set ? `“${e.set.replace(/\.als$/i, '')}” is open in Live.` : 'A set of this project is open in Live.',
+    'Save it, then open another set in Live (File › New Live Set) and try again: Live would save over the files.',
+  ],
+  unsaved_changes: () => ['You have changes that aren’t committed yet.', 'Commit them (or discard them) first.'],
+  project_busy: () => ['Ableton Commit is busy with this project.', 'Try again in a moment.'],
+  on_older_version: () => ['You’re on an older version.', 'Go back to the latest version first (History).'],
+  changes_parked_here: () => ['There are parked changes on this version.', 'Bring them back or discard them first (Changes).'],
 }
 
 export type Fetch = typeof fetch

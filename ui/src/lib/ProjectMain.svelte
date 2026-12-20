@@ -32,6 +32,13 @@
   </div>
 </header>
 
+{#if app.error?.code === 'unreachable'}
+  <div class="banner error">
+    {app.reviving ? 'Starting Ableton Commit again…' : app.error.message}
+  </div>
+{:else if app.error}
+  <div class="banner error">{app.error.message}</div>
+{/if}
 {#if app.liveBlocks}
   <div class="banner live">
     {app.liveBlocks === '?'
@@ -134,6 +141,11 @@
   .banner.live {
     background: var(--warn-bg);
     border: 1px solid var(--warn-line);
+  }
+
+  .banner.error {
+    background: var(--danger-bg);
+    border: 1px solid var(--danger-line);
   }
 
   .banner.info {

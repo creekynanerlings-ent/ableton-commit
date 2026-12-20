@@ -18,6 +18,7 @@
     if (!plugin) app.start() // (the plugin view opens its own project)
     // While the page is visible, the status follows what you save in Live.
     const timer = setInterval(() => {
+      app.now = new Date()
       if (document.visibilityState === 'visible') app.poll(device) // (the device follows the set open in Live)
     }, 5000)
     // Shown again, or clicked into (a plug-in's window behind Live's is
@@ -44,7 +45,7 @@
   <div class="shell">
     <Sidebar />
     <main>
-      {#if app.error?.code === 'unreachable'}
+      {#if app.error?.code === 'unreachable' && !app.project}
         <div class="banner error">{app.error.message}</div>
       {/if}
       {#if !app.project}

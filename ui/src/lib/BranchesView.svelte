@@ -12,7 +12,7 @@
     const n = name.trim()
     if (!n) return
     await app.act('Starting a branch', () => api.newBranch(app.project, n),
-      () => `You're on ${n} now: your changes came along`)
+      () => (app.status?.changes.length ? `You're on ${n} now: your changes came along` : `You're on ${n} now`))
     name = ''
   }
 
@@ -45,7 +45,7 @@
         <div class="info">
           <div class="name">{b.name} {#if b.current}<span class="tag">current</span>{/if}</div>
           <div class="faint small">
-            {#if b.latest}{short(b.head)} · {title(b.latest.message)} · {ago(b.latest.time)}{:else}no versions yet{/if}
+            {#if b.latest}{short(b.head)} · {title(b.latest.message)} · {ago(b.latest.time, app.now)}{:else}no versions yet{/if}
           </div>
         </div>
         {#if !b.current}

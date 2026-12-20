@@ -44,7 +44,7 @@
           <span class="main">
             <span class="title">{title(v.message) || '(no message)'}</span>
             <span class="meta faint">
-              {short(v.id)} · {v.author} · {ago(v.time)}
+              {short(v.id)} · {v.author} · {ago(v.time, app.now)}
               {#if v.branches?.length}
                 {#each v.branches as b}<span class="tag">{b}</span>{/each}
               {/if}

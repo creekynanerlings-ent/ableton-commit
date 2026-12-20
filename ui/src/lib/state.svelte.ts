@@ -2,6 +2,7 @@
 // what Live has open. Views read it; actions refresh what they changed.
 
 import { api, ApiError } from './api'
+import { bridge } from './bridge'
 import type { Branch, Live, Move, Project, Status, Version } from './types'
 
 export interface Toast {
@@ -39,6 +40,8 @@ export class AppState {
   loading = $state(false)
   working = $state('') // what an action is doing ("" when idle)
   error = $state<ApiError | null>(null) // reaching the server, or the project
+  reviving = $state(false) // the plugin is starting its engine again
+  now = $state(new Date()) // (times like "5 min ago" are counted from this)
   toasts = $state<Toast[]>([])
   private nextToast = 1
 
@@ -88,7 +91,7 @@ export class AppState {
       this.live = live
       this.error = null
     } catch (e) {
-      this.error = e as ApiError
+      this.failed(e)
     } finally {
       this.loading = false
     }
@@ -108,8 +111,33 @@ export class AppState {
       this.live = live
       this.error = null
     } catch (e) {
-      this.error = e as ApiError
+      this.failed(e)
     }
+  }
+
+  /** Keeps a failure to show. When the engine can't be reached and the page
+   * runs in the plugin, the plugin starts it again (it stops after being
+   * idle) and, once it answers, the project is read again. */
+  private failed(e: unknown): void {
+    const err = e as ApiError
+    this.error = err
+    if (err.code !== 'unreachable' || this.reviving || !bridge.present) return
+    this.reviving = true
+    void (async () => {
+      try {
+        if (!(await bridge.startEngine())) return
+        for (let i = 0; i < 60; i++) {
+          await new Promise(r => setTimeout(r, 500))
+          if (await api.projects().then(() => true, () => false)) {
+            this.error = null
+            break
+          }
+        }
+      } finally {
+        this.reviving = false
+      }
+      if (!this.error) await this.refresh()
+    })()
   }
 
   /** Runs an action, says how it went, and reads the project again. */

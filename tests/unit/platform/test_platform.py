@@ -39,8 +39,11 @@ def test_lock_no_access(tmp_path, monkeypatch):
     ("Song* - Ableton Live 12 Suite", "Song"),
     ("Song [Song Project] - Ableton Live 11 Suite", "Song"),
     ("My - Song - Ableton Live 12 Lite", "My - Song"),
-    ("Preferences", ""),
     (" - Ableton Live 12", ""),
+    # macOS: Live 12 titles its window with the set's name alone
+    ("Test Song", "Test Song"),
+    ("Test Song*", "Test Song"),
+    ("Song [Song Project]", "Song"),
 ])
 def test_set_name(title, want):
     assert livecheck.set_name(title) == want
@@ -67,6 +70,16 @@ def test_open_set_from_titles(tmp_path, monkeypatch):
     monkeypatch.setattr(livecheck, "window_titles", lambda pids: ["song* - Ableton Live 12 Suite", "Browser"])
     assert livecheck.open_set(_project(tmp_path)) == "Song.als"
     monkeypatch.setattr(livecheck, "window_titles", lambda pids: ["Elsewhere - Ableton Live 12 Suite"])
+    assert livecheck.open_set(_project(tmp_path)) == ""
+
+
+def test_open_set_macos_titles(tmp_path, monkeypatch):
+    """Live 12 on macOS: the window is titled with the set's name alone, and
+    a plug-in's window is another window of Live."""
+    monkeypatch.setattr(livecheck, "_live_pids", lambda: [42])
+    monkeypatch.setattr(livecheck, "window_titles", lambda pids: ["Ableton Commit/Main", "Song*"])
+    assert livecheck.open_set(_project(tmp_path)) == "Song.als"
+    monkeypatch.setattr(livecheck, "window_titles", lambda pids: ["Ableton Commit/Main", "Elsewhere"])
     assert livecheck.open_set(_project(tmp_path)) == ""
 
 

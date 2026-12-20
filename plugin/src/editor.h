@@ -3,8 +3,11 @@
 // when nothing answers yet.
 #pragma once
 
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 
 #include "public.sdk/source/common/pluginview.h"
 
@@ -34,10 +37,22 @@ public:
 private:
     void load();
     void bindFunctions();
+    void startHeartbeat();
+    void stopHeartbeat();
+
+    // While the window exists, a background thread asks the engine every
+    // kHeartbeatSeconds: that keeps it from stopping for being idle while the
+    // page is hidden (Live in the background stops the page's own polling),
+    // and starts it again if it stopped anyway.
+    static constexpr int kHeartbeatSeconds = 60;
 
     Steinberg::IPtr<Controller> controller;
     std::unique_ptr<choc::ui::WebView> web;
     bool loading = false;
+    std::thread heartbeat;
+    std::mutex heartbeatMutex;
+    std::condition_variable heartbeatWake;
+    bool heartbeatStop = false;
 };
 
 // What each system does (platform_mac.mm, platform_win.cpp).
