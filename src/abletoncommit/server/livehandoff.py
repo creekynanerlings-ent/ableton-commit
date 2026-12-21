@@ -8,7 +8,10 @@ nothing outside Live can make it load the files again in place. So the engine
 1. opens a blank placeholder set in the running Live: if the project's set
    has unsaved edits, Live itself asks whether to save them, before anything
    is rewritten (Cancel keeps the set; the hand-off then waits until stopped);
-2. waits until Live no longer shows a set of the project;
+2. waits until Live no longer shows a set of the project, then until it shows
+   the placeholder and the project's sets have stopped changing: Live can
+   still be writing the set it closed (a save to a synced folder lands
+   seconds later) and would write over what the action did;
 3. puts back sets Live saved with no change of their own (Live re-saves its
    internal ids, so its prompt shows up even without edits), then runs the
    action as the command line does (parking, relinking, conflicts unchanged);
@@ -30,6 +33,8 @@ from typing import Callable
 from ..platform import livecheck
 
 PLACEHOLDER = "Ableton Commit – switching.als"
+# Seconds the project's sets must stay unchanged before the action runs.
+SETTLE = 3.0
 
 # What the page may ask for, and the command it runs.
 ACTIONS = {
@@ -91,12 +96,14 @@ class HandOffs:
     """One hand-off at a time per project; its outcome until the page read it."""
 
     def __init__(self, run: Callable[[list[str]], tuple[int, dict]], opener: Callable[[str], None] | None = None,
-                 placeholder: Callable[[], str] | None = None, timeout: float = 300, tick: float = 0.5) -> None:
+                 placeholder: Callable[[], str] | None = None, timeout: float = 300, tick: float = 0.5,
+                 settle: float | None = None) -> None:
         self.run = run
         self._opener = opener
         self._placeholder = placeholder
         self.timeout = timeout
         self.tick = tick
+        self.settle = settle  # None: SETTLE
         self.jobs: dict[str, Job] = {}
         self.lock = threading.Lock()
 
@@ -161,6 +168,7 @@ class HandOffs:
                     job.message = "Live kept the set open: nothing changed."
                     return
                 time.sleep(self.tick)
+            self._settled(root, job)
         job.state = "working"
         self._put_back_resaved(root)
         _, job.result = self.run(["-C", root, *job.argv])
@@ -175,6 +183,24 @@ class HandOffs:
                 job.message = f"{job.set} isn't in this version: open a set of the project in Live."
         job.state = "done" if job.result.get("ok") else "failed"
 
+    def _settled(self, root: str, job: Job) -> None:
+        """Waits until Live shows the placeholder (it opens it once done
+        with the set it closed) and the project's sets haven't changed for
+        `settle` seconds. Found in Live: a set saved to Google Drive landed
+        3 s after its window was gone, over a merge's result."""
+        stem = os.path.splitext(PLACEHOLDER)[0]
+        deadline = time.monotonic() + min(self.timeout, 60)
+        while not livecheck.shows(stem) and time.monotonic() < deadline and not job.stop.is_set():
+            time.sleep(self.tick)
+        settle = SETTLE if self.settle is None else self.settle
+        last, since = _stamps(root), time.monotonic()
+        deadline = time.monotonic() + min(self.timeout, 60)
+        while time.monotonic() - since < settle and time.monotonic() < deadline:
+            time.sleep(self.tick)
+            now = _stamps(root)
+            if now != last:
+                last, since = now, time.monotonic()
+
     def _put_back_resaved(self, root: str) -> None:
         """Sets Live saved without a change of their own (it rewrites its
         internal ids on every save): back to their committed version, so
@@ -187,6 +213,18 @@ class HandOffs:
                 and f.get("set_changes") == ["(no changes)"]]
         if same:
             self.run(["-C", root, "discard", *same])
+
+
+def _stamps(root: str) -> list[tuple[str, int, int]]:
+    """The project's sets, with when they last changed and their size."""
+    out = []
+    for p in sorted(glob.glob(os.path.join(glob.escape(root), "*.als"))):
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        out.append((p, st.st_mtime_ns, st.st_size))
+    return out
 
 
 def reopen_target(root: str, was: str) -> str:

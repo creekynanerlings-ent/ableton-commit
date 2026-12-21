@@ -33,15 +33,6 @@
 </script>
 
 <section class="view">
-  {#if older}
-    <div class="banner past">
-      You're looking at an older version ({short(app.status?.version ?? '')}). Commits go on the latest one.
-      <button onclick={() => app.act('Going back', () => api.goto(app.project, 'latest'), () => 'Back on the latest version',
-        { action: 'goto', body: { ref: 'latest' } })}>
-        Back to latest
-      </button>
-    </div>
-  {/if}
 
   <div class="card">
     <div class="card-head">
@@ -114,20 +105,6 @@
 
   .empty {
     margin: 6px 0;
-  }
-
-  .banner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 9px 12px;
-    border-radius: var(--r);
-  }
-
-  .past {
-    background: var(--info-bg);
-    border: 1px solid var(--info-line);
   }
 
   .parked {

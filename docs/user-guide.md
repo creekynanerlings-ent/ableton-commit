@@ -259,21 +259,27 @@ version.
 
 ## When Live closes and reopens your song
 
-**Go to this version**, **Undo this version**, **Switch**, **Merge** and
-bringing back parked changes all rewrite your song's files. Live keeps the open song in memory and
+**Go to this version**, **Undo this version**, **Switch**, **Merge**,
+**Discard** and bringing back parked changes all rewrite your song's files. Live keeps the open song in memory and
 would save its own copy over the new files, so Ableton Commit has Live close
 the song for a moment:
 
 1. You click the button and confirm with **Continue**.
-2. Live asks **"Save changes to (your song) before closing?"**
-   - **Save**: keeps any edits you hadn't saved. They're kept safe (parked
-     or carried along), not lost.
-   - **Don't Save**: drops edits you made since your last save in Live.
-   - **Cancel**: nothing happens and the song stays open. Then click
-     **Stop** in the plugin's blue bar.
+2. Live asks **"Save changes to (your song) before closing?"** The plugin
+   shows which button to click, highlighted, both before you click
+   **Continue** and while Live's question is on screen:
 
-   Live often asks this even when you didn't change anything. That's normal:
-   either answer is fine then.
+   | You're doing | Click in Live | Why |
+   |---|---|---|
+   | **Merge**, **Undo this version**, **Switch**, **Go to this version**, bringing back parked changes | **Save** | Anything you changed since your last save is kept: combined into the merge or undo, or set aside until you come back. Nothing is lost. |
+   | **Discard** | **Don't Save** | You're throwing those changes away anyway. |
+
+   - **Cancel** stops everything: the song stays open and nothing changes.
+     Then click **Stop** in the plugin's blue bar.
+   - Live often asks even when you didn't change anything. That's normal;
+     click the same button.
+   - On a song in Google Drive, Dropbox or iCloud, Live can take a few
+     seconds to save. Ableton Commit waits for it before changing anything.
 3. Live opens the song again a few seconds later, with the change done.
    Playback stops during this.
 4. **The plugin window doesn't reopen by itself.** Click the wrench icon to

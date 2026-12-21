@@ -6,6 +6,7 @@
   import ChangesView from './ChangesView.svelte'
   import HistoryView from './HistoryView.svelte'
   import LiveHandOff from './LiveHandOff.svelte'
+  import OlderVersionNotice from './OlderVersionNotice.svelte'
   import { short } from './format'
   import { app } from './state.svelte'
   import { bridge } from './bridge'
@@ -24,6 +25,7 @@
     <div class="faint small">
       on <span class="branch">{app.branch}</span>
       {#if app.status?.version} · version {short(app.status.version)}{/if}
+      {#if app.status?.on_older_version}<span class="past-tag">older version</span>{/if}
       {#if app.loading} · reading…{/if}
       {#if app.working} · {app.working}…{/if}
     </div>
@@ -53,6 +55,10 @@
 {/if}
 {#if app.status?.recovered}
   <div class="banner info">A switch that stopped half-way was put back: your files are as version {short(app.status.recovered.version)}.</div>
+{/if}
+
+{#if app.status?.on_older_version}
+  <div class="older-slot"><OlderVersionNotice /></div>
 {/if}
 
 <div class="tabs" role="tablist">
@@ -95,6 +101,20 @@
 
   .small {
     font-size: var(--fs-sm);
+  }
+
+  .older-slot {
+    margin-bottom: 12px;
+  }
+
+  .past-tag {
+    margin-left: 6px;
+    padding: 1px 7px;
+    border-radius: 8px;
+    font-size: var(--fs-xs);
+    color: var(--warn);
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-line);
   }
 
   .branch {

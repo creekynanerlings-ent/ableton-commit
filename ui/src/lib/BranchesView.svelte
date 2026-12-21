@@ -6,6 +6,8 @@
   import { AppState, app } from './state.svelte'
 
   let name = $state('')
+  let older = $derived(app.status?.on_older_version ?? false)
+  const needLatest = 'You’re on an older version: go back to the latest, or start a branch from here, first'
   let merging = $state('')
 
   async function create(e: Event) {
@@ -33,6 +35,7 @@
 </script>
 
 <section class="branches">
+  {#if !older}
   <form class="new" onsubmit={create}>
     <input placeholder="New branch, e.g. “louder chorus”" bind:value={name} aria-label="New branch name" />
     <button class="primary" type="submit" disabled={!name.trim() || !!app.working}>Start branch</button>
@@ -41,6 +44,7 @@
     A branch is a place to try something: it starts from the version you're on and takes your changes with it.
     Switching back parks what you haven't committed until you return.
   </p>
+  {/if}
 
   <ul class="list">
     {#each app.branches as b, i (b.key)}
@@ -54,8 +58,10 @@
         </div>
         {#if !b.current}
           <div class="actions">
-            <button onclick={() => switchTo(b.name)} disabled={!!app.working || !b.head}>Switch</button>
-            <button onclick={() => (merging = b.name)} disabled={!!app.working || !b.head}>Merge into {app.branch}</button>
+            <button onclick={() => switchTo(b.name)} disabled={!!app.working || !b.head || older}
+              title={older ? needLatest : undefined}>Switch</button>
+            <button onclick={() => (merging = b.name)} disabled={!!app.working || !b.head || older}
+              title={older ? needLatest : undefined}>Merge into {app.branch}</button>
             {#if b.name !== 'main'}<button class="ghost" title="Archive" onclick={() => archive(b.name)}>⋯</button>{/if}
           </div>
         {/if}

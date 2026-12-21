@@ -112,6 +112,17 @@ def window_titles(pids: list[int]) -> list[str]:
     raise Unsupported()
 
 
+def shows(name: str) -> bool:
+    """Whether a Live window shows the set called name (False when it can't
+    be told)."""
+    try:
+        pids = _live_pids()
+        titles = window_titles(pids) if pids else []
+    except (psutil.Error, OSError, Unsupported):  # pragma: no cover
+        return False
+    return any(set_name(t).lower() == name.lower() for t in titles)
+
+
 def open_set(root: str) -> str:
     """The name of a set of the project in root that is open in Live, or "".
     Live's window title only shows the set's name, so a set of another

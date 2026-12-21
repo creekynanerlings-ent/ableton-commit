@@ -294,6 +294,8 @@ def test_live_action_closes_switches_and_reopens(client, proj, monkeypatch):
     monkeypatch.setattr(livehandoff, "make_placeholder", lambda: "/cfg/" + livehandoff.PLACEHOLDER)
     monkeypatch.setattr(livecheck, "running", lambda: True)
     monkeypatch.setattr(livecheck, "open_set", lambda root: showing["set"])
+    monkeypatch.setattr(livecheck, "shows", lambda name: showing["set"] == "" and "switching" in name)
+    monkeypatch.setattr(livehandoff, "SETTLE", 0.05)
     # the plain route refuses while the set is open
     assert client.post("/api/switch", {"project": proj, "branch": "main"})[0] == 423
     status, r = client.post("/api/live-action", {"project": proj, "action": "switch", "branch": "main"})

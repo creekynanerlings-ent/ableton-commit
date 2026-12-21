@@ -105,20 +105,25 @@ elseif(WIN32)
 endif()
 
 # The engine goes in the bundle's Resources/engine; then the bundle is signed
-# again (ad hoc) so macOS takes it as one.
+# again (ad hoc) so macOS takes it as one. A target of its own that runs on
+# every build: as a post-build step it only ran when the plug-in relinked, so
+# a rebuilt engine didn't reach the bundle.
 get_target_property(ACM_PACKAGE ${target} SMTG_PLUGIN_PACKAGE_PATH)
+set(ACM_BUNDLE_STEPS)
 if(EXISTS "${ACM_ENGINE_DIR}")
-    add_custom_command(TARGET ${target} POST_BUILD
+    list(APPEND ACM_BUNDLE_STEPS
         COMMAND ${CMAKE_COMMAND} -E rm -rf "${ACM_PACKAGE}/Contents/Resources/engine"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory "${ACM_ENGINE_DIR}" "${ACM_PACKAGE}/Contents/Resources/engine"
-        COMMENT "Putting the engine in the bundle")
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${ACM_ENGINE_DIR}" "${ACM_PACKAGE}/Contents/Resources/engine")
 else()
     message(WARNING "No engine at ${ACM_ENGINE_DIR}: run scripts/build_engine.py first (the plug-in then looks for acm on its own)")
 endif()
 if(APPLE)
-    add_custom_command(TARGET ${target} POST_BUILD
-        COMMAND codesign --force --deep --sign - "${ACM_PACKAGE}"
-        COMMENT "Signing the bundle (ad hoc)")
+    list(APPEND ACM_BUNDLE_STEPS COMMAND codesign --force --deep --sign - "${ACM_PACKAGE}")
+endif()
+if(ACM_BUNDLE_STEPS)
+    add_custom_target(acm_bundle ALL ${ACM_BUNDLE_STEPS}
+        DEPENDS ${target}
+        COMMENT "Putting the engine in the bundle and signing it")
 endif()
 
 # --- tests ---

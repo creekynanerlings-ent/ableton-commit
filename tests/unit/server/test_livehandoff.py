@@ -4,6 +4,7 @@ Live's windows and the opener faked."""
 from __future__ import annotations
 
 import os
+import threading
 import time
 
 import pytest
@@ -20,15 +21,20 @@ class FakeLive:
         self.showing = showing
         self.cancels = cancels
         self.opened: list[str] = []
+        self.placeholder_up = False
 
     def open_set(self, root: str) -> str:
         return self.showing
+
+    def shows(self, name: str) -> bool:
+        return self.placeholder_up and name == os.path.splitext(livehandoff.PLACEHOLDER)[0]
 
     def opener(self, path: str) -> None:
         self.opened.append(path)
         if path.endswith(livehandoff.PLACEHOLDER):
             if not self.cancels:
                 self.showing = ""
+                self.placeholder_up = True
         else:
             self.showing = path.rsplit("/", 1)[-1]
 
@@ -51,6 +57,8 @@ class FakeRun:
 def _setup(tmp_path, monkeypatch, live: FakeLive, run: FakeRun, **kw) -> tuple[HandOffs, str]:
     (tmp_path / "Song.als").write_bytes(b"x")
     monkeypatch.setattr(livecheck, "open_set", live.open_set)
+    monkeypatch.setattr(livecheck, "shows", live.shows)
+    kw.setdefault("settle", 0.02)
     h = HandOffs(run, opener=live.opener, placeholder=lambda: "/cfg/Switching/" + livehandoff.PLACEHOLDER,
                  tick=0.01, **kw)
     return h, str(tmp_path)
@@ -182,3 +190,46 @@ def test_seen_hides_the_outcome(tmp_path, monkeypatch):
     _wait(h, root)
     h.seen(root)
     assert h.get(root).seen
+
+
+class LateSaveLive(FakeLive):
+    """Live's window stops showing the set before its save has landed (a
+    synced folder): the save comes a moment later, then the placeholder."""
+
+    def __init__(self, root) -> None:
+        super().__init__("Song.als")
+        self.root = root
+
+    def opener(self, path: str) -> None:
+        self.opened.append(path)
+        if not path.endswith(livehandoff.PLACEHOLDER):
+            self.showing = os.path.basename(path)
+            return
+        self.showing = ""
+
+        def save() -> None:
+            time.sleep(0.15)
+            (self.root / "Song.als").write_bytes(b"saved by Live")
+            time.sleep(0.1)
+            (self.root / "Song.als").write_bytes(b"saved by Live, finished")
+            self.placeholder_up = True
+
+        threading.Thread(target=save, daemon=True).start()
+
+
+def test_waits_for_live_to_finish_saving(tmp_path, monkeypatch):
+    """Found in Live: a merge ran while Live's save of the closed set was
+    still on its way and was written over 3 s later."""
+    live = LateSaveLive(tmp_path)
+    seen = []
+
+    def run(argv):
+        if argv[2] != "diff":
+            seen.append((tmp_path / "Song.als").read_bytes())
+        return 0, {"ok": True, "result": {"files": []}}
+
+    h, root = _setup(tmp_path, monkeypatch, live, FakeRun(), settle=0.1)
+    h.run = run
+    h.start(root, "merge", {"branch": "idea"})
+    assert _wait(h, root).state == "done"
+    assert seen == [b"saved by Live, finished"]

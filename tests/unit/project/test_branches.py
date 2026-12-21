@@ -442,3 +442,27 @@ def test_theirs_name():
     taken = {"a.wav", "a (theirs).wav"}
     assert theirs_name("a.wav", taken) == "a (theirs 2).wav"
     assert theirs_name("dir/b", set()) == "dir/b (theirs)"
+
+
+def test_branch_from_an_older_version_then_merge(repo):
+    """The plug-in's "Start a branch from here": on an older version merging
+    is refused; a branch started there can merge right away, and the branch
+    it came from keeps its newer versions."""
+    a = snap(repo, "a")
+    write(repo.root, "late.txt", "late")
+    b = snap(repo, "b")
+    repo.create_branch("idea", from_=a.id)
+    repo.switch_branch("idea")
+    write(repo.root, "idea.txt", "idea")
+    c = snap(repo, "on idea")
+    repo.switch_branch("main")
+    repo.goto(a.id, False)
+    assert repo.on_older_version()
+    with pytest.raises(R3VError, match="older version"):
+        repo.merge_branch("idea", "", MergeOptions())
+    assert repo.create_branch("from a") == a.id
+    assert repo.branch_name() == "from a" and not repo.on_older_version()
+    r = repo.merge_branch("idea", "", MergeOptions())
+    assert r["action"] == "merged" and repo.load(r["saved"]).parents == [a.id, c.id]
+    assert read(repo.root, "idea.txt") == "idea" and not os.path.exists(os.path.join(repo.root, "late.txt"))
+    assert repo.branch_heads()["main"] == b.id

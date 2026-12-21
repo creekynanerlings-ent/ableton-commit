@@ -2,6 +2,7 @@
   // In the plug-in, an action that rewrites the project's files while Live has
   // its set open: ask first (Live will close the set and open it again), then
   // show the hand-off until the set closes (the plug-in's window goes with it).
+  import SaveAdvice from './SaveAdvice.svelte'
   import { app } from './state.svelte'
 
   const steps: Record<string, string> = {
@@ -19,10 +20,7 @@
         Live has the set open and would save over the files, so Live closes it, Ableton Commit does this, and Live
         opens the set again. Playback stops.
       </p>
-      <p class="muted">
-        If Live asks to save: <b>Save</b> keeps edits you haven’t saved (they’re parked or come along, as with any
-        uncommitted change); <b>Don’t Save</b> drops them; <b>Cancel</b> keeps the set as it is.
-      </p>
+      <SaveAdvice action={app.asking.action} set={app.asking.set} />
       <div class="buttons">
         <button class="ghost" onclick={() => app.asking?.answer(false)}>Cancel</button>
         <button class="primary" onclick={() => app.asking?.answer(true)}>Continue</button>
@@ -33,10 +31,15 @@
 
 {#if app.handoff}
   <div class="banner handoff" role="status">
-    <span>{steps[app.handoff.state] ?? 'Working…'}</span>
+    <div class="row">
+      <span>{steps[app.handoff.state] ?? 'Working…'}</span>
+      {#if app.handoff.state === 'closing'}
+        <span class="muted small">Chose Cancel in Live?</span>
+        <button class="ghost" onclick={() => app.stopHandOff()}>Stop</button>
+      {/if}
+    </div>
     {#if app.handoff.state === 'closing'}
-      <span class="muted small">If you chose Cancel in Live, stop here.</span>
-      <button class="ghost" onclick={() => app.stopHandOff()}>Stop</button>
+      <SaveAdvice compact action={app.handoff.action} set={(app.handoff.set || 'the set').replace(/\.als$/i, '')} />
     {/if}
   </div>
 {/if}
@@ -78,8 +81,8 @@
 
   .banner.handoff {
     display: flex;
-    align-items: center;
-    gap: 10px;
+    flex-direction: column;
+    gap: 8px;
     padding: 9px 12px;
     border-radius: var(--r);
     margin-bottom: 12px;
@@ -87,7 +90,18 @@
     border: 1px solid var(--info-line);
   }
 
+  .banner.handoff .row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
   .banner.handoff button {
     margin-left: auto;
+  }
+
+  .banner.handoff :global(.advice) {
+    margin: 0;
+    background: var(--panel);
   }
 </style>

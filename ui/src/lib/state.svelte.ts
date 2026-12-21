@@ -14,7 +14,27 @@ export interface Handover {
 export interface Asking {
   what: string
   set: string
+  action: Handover['action']
   answer: (yes: boolean) => void
+}
+
+/** Which button to choose when Live asks to save the set it closes for a
+ * hand-off, and why, said for people. Live asks even when nothing was
+ * edited (it re-saves its own data); either way the answer is the same. */
+export function saveAdvice(action: Handover['action'] | string): { pick: 'save' | 'dont'; why: string } {
+  switch (action) {
+    case 'discard':
+      return { pick: 'dont', why: 'You’re throwing those changes away, so there’s nothing to keep.' }
+    case 'merge':
+      return { pick: 'save', why: 'Anything you changed since your last save is combined with the merge. Nothing is lost.' }
+    case 'undo':
+      return { pick: 'save', why: 'Anything you changed since your last save stays, next to what’s taken back. Nothing is lost.' }
+    case 'switch':
+    case 'goto':
+      return { pick: 'save', why: 'Anything you changed since your last save is kept here and comes back when you return. Nothing is lost.' }
+    default:
+      return { pick: 'save', why: 'Anything you changed since your last save is kept. Nothing is lost.' }
+  }
 }
 
 export interface Toast {
@@ -187,7 +207,7 @@ export class AppState {
   /** Asks, then has the engine take the action through Live (livehandoff). */
   async handOver(what: string, set: string, h: Handover): Promise<void> {
     const name = set && set !== '?' ? set.replace(/\.als$/i, '') : 'the set'
-    const yes = await new Promise<boolean>(answer => (this.asking = { what, set: name, answer }))
+    const yes = await new Promise<boolean>(answer => (this.asking = { what, set: name, action: h.action, answer }))
     this.asking = null
     if (!yes) return
     try {
