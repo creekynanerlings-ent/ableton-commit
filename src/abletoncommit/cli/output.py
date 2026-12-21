@@ -177,6 +177,8 @@ def conflict_json(c) -> dict:
            "can_keep_both": c.can_keep_both}
     if c.hunk:
         out.update({"hunk": c.hunk, "base": c.base, "ours": c.ours, "theirs": c.theirs})
+    if getattr(c, "setting", ""):
+        out.update({"setting": c.setting, "ours_value": c.ours_value, "theirs_value": c.theirs_value})
     return out
 
 

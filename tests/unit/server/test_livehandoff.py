@@ -162,6 +162,11 @@ def test_merge_carries_choices():
     assert argv == ["merge", "idea", "-m", "m", "--strategy", "ours", "--resolve", "track:1=theirs"]
 
 
+def test_undo_carries_choices():
+    argv = livehandoff.ACTIONS["undo"]({"ref": "abc123", "resolve": {"Song.als#track:1/Mixer": "theirs"}})
+    assert argv == ["undo", "abc123", "--resolve", "Song.als#track:1/Mixer=theirs"]
+
+
 def test_reopen_target(tmp_path):
     (tmp_path / "A.als").write_bytes(b"x")
     assert livehandoff.reopen_target(str(tmp_path), "A.als").endswith("A.als")

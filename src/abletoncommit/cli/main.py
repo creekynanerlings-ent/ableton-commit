@@ -38,7 +38,7 @@ from ..store import manifest as mf
 from . import output as o
 
 JSON_COMMANDS = {"status", "log", "commit", "init", "switch", "goto", "parked", "discard", "verify", "branch",
-                 "merge", "diff", "version", "export", "device"}
+                 "merge", "undo", "diff", "version", "export", "device"}
 
 # Commands that read: they never wait for the project's lock.
 READING = {"status", "log", "diff", "verify", "version", "branch-list"}
@@ -92,6 +92,12 @@ def build_parser() -> Parser:
     s.add_argument("--force", action="store_true", help="discard changes instead of parking them; skip the Live check")
     s = sub.add_parser("merge", help="merge another branch into yours")
     s.add_argument("name", nargs="+")
+    s.add_argument("-m", dest="message", action="append", default=[])
+    s.add_argument("--preview", action="store_true")
+    _merge_flags(s)
+    s.add_argument("--force", action="store_true", help="skip the Live check")
+    s = sub.add_parser("undo", help="a new version taking back what one version changed")
+    s.add_argument("ref", help="the version to undo (id, HEAD, HEAD~N)")
     s.add_argument("-m", dest="message", action="append", default=[])
     s.add_argument("--preview", action="store_true")
     _merge_flags(s)
@@ -570,6 +576,42 @@ def cmd_merge(args, out: o.Out) -> int:
     return 0
 
 
+def cmd_undo(args, out: o.Out) -> int:
+    message = mf.message(*args.message)
+    opts = merge_options(args)
+    if args.preview:
+        with Session(args, out, False, "undo") as r:
+            p = r.preview_undo(args.ref)
+            res = {"action": p["action"], "version": o.version_json(p["version"]),
+                   "changes": [o.change_json(c) for c in p["changes"]],
+                   "conflicts": [o.conflict_json(c) for c in p["conflicts"]], "message": p["message"]}
+
+            def text():
+                if p["action"] == "nothing":
+                    out.text("nothing to undo: what that version changed is already gone")
+                    return
+                out.text(f"undoing {short(p['version'].id)} changes {len(p['changes'])} file(s)")
+                for c in p["changes"]:
+                    out.text(f"  {c.status:9} {c.path}")
+                for c in p["conflicts"]:
+                    out.text(f"  ! {c}  (key {c.key})")
+
+            out.result("undo", res, text)
+        return 0
+    with Session(args, out, True, "undo") as r:
+        guard_live(r, args.force, "undoing a version rewrites the project's files")
+        res = r.undo_version(args.ref, message, opts)
+        res["saved"] = o.version_json(r.header(res["saved"]))
+
+        def text():
+            out.text(f"undid {short(res['undone'])}: version {short(res['to'])}")
+            for l in res["merged"]:
+                out.text("  " + l)
+
+        out.result("undo", res, text)
+    return 0
+
+
 def _wip(v: dict) -> dict:
     from ..project.branches import looks_wip
 
@@ -686,7 +728,7 @@ def cmd_device(args, out: o.Out) -> int:
 
 
 COMMANDS = {"device": cmd_device, "init": cmd_init, "status": cmd_status, "diff": cmd_diff, "commit": cmd_commit, "log": cmd_log,
-            "branch": cmd_branch, "switch": cmd_switch, "goto": cmd_goto, "merge": cmd_merge, "parked": cmd_parked,
+            "branch": cmd_branch, "switch": cmd_switch, "goto": cmd_goto, "merge": cmd_merge, "undo": cmd_undo, "parked": cmd_parked,
             "discard": cmd_discard, "export": cmd_export, "verify": cmd_verify, "version": cmd_version,
             "serve": cmd_serve}
 

@@ -3,7 +3,7 @@
 // merge, its conflicts.
 
 import type {
-  Branch, HandOff, Change, Choice, CommitResult, Conflict, DiffFile, Live, MergePreview, MergeResult, Move, Parked, Project, Status,
+  Branch, HandOff, Change, Choice, CommitResult, Conflict, DiffFile, Live, MergePreview, MergeResult, Move, UndoPreview, UndoResult, Parked, Project, Status,
   Version,
 } from './types'
 
@@ -99,6 +99,7 @@ export const api = {
   diff: (project: string, from = '', to = '') =>
     call<{ files: DiffFile[] }>('GET', 'diff', { project, from, to }).then(r => r.files),
   mergePreview: (project: string, branch: string) => call<MergePreview>('GET', 'merge/preview', { project, branch }),
+  undoPreview: (project: string, ref: string) => call<UndoPreview>('GET', 'undo/preview', { project, ref }),
 
   commit: (project: string, message: string, details = '', paths: string[] = []) =>
     call<CommitResult>('POST', 'commit', { project, message, details, paths }),
@@ -114,6 +115,8 @@ export const api = {
   goto: (project: string, ref: string, force = false) => call<Move>('POST', 'goto', { project, ref, force }),
   merge: (project: string, branch: string, opts: { message?: string; strategy?: string; resolve?: Record<string, Choice>; force?: boolean } = {}) =>
     call<MergeResult>('POST', 'merge', { project, branch, ...opts }),
+  undo: (project: string, ref: string, opts: { message?: string; resolve?: Record<string, Choice>; force?: boolean } = {}) =>
+    call<UndoResult>('POST', 'undo', { project, ref, ...opts }),
   bringParked: (project: string, place: string) => call('POST', 'parked', { project, op: 'bring', place }),
   discardParked: (project: string, place: string) => call('POST', 'parked', { project, op: 'discard', place }),
   discard: (project: string, paths: string[] = [], force = false) =>

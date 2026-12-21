@@ -61,6 +61,11 @@ export interface Conflict {
   description: string
   can_keep_both: boolean
   hunk?: number
+  // One setting inside a track (key …#track:<id>/<setting>), with its value
+  // on each side, for people ("-12.0 dB", "On", "edited automation").
+  setting?: string
+  ours_value?: string
+  theirs_value?: string
 }
 
 export interface Move {
@@ -83,6 +88,23 @@ export interface CommitResult {
 export interface MergeResult {
   action: string // merged | up-to-date
   saved: Version | null
+  merged: string[]
+  relinked: string[]
+  kept_work?: boolean
+}
+
+export interface UndoPreview {
+  action: string // undo | nothing
+  version: Version
+  changes: Change[]
+  conflicts: Conflict[]
+  message: string
+}
+
+export interface UndoResult {
+  action: string // undone
+  undone: string
+  saved: Version
   merged: string[]
   relinked: string[]
   kept_work?: boolean

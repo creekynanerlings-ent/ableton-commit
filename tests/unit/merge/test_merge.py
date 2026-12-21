@@ -144,7 +144,19 @@ def test_real_split_automation_of_one_control_conflicts():
     base = fixture("SampleAbletonProject_v2.als")
     r = must_merge(base, fixture("Split-A.als"), fixture("Split-B.als"), "fail")
     (c,) = r.conflicts
-    assert c.key == "track:14" and c.description == "both changed automation", c.description
+    assert c.key.startswith("track:14/") and c.key.endswith(">16136"), c.key
+    assert c.setting == "automation" and c.description == "both changed automation", c.description
+    assert (c.ours_value, c.theirs_value) == ("added automation", "added automation")
+    # Either side's lane for that control can be picked; Split-A's change to
+    # the other lane (which Split-B left alone) is kept either way.
+    def points(ls):  # (target ids may be renumbered by the merge: compare the points)
+        lanes = ls.track_by_id()["14"].elem.find("AutomationEnvelopes/Envelopes").children
+        return [fingerprint(e.find("Automation/Events")) for e in lanes]
+
+    a = points(fixture("Split-A.als"))
+    for side, want in (("ours", "Split-A.als"), ("theirs", "Split-B.als")):
+        got = must_merge(base, fixture("Split-A.als"), fixture("Split-B.als"), "fail", {c.key: side}).merged
+        assert points(got) == [a[0], points(fixture(want))[1]]
 
 
 def test_one_side_automation_merges_with_other_values():
@@ -220,10 +232,73 @@ def test_same_value_changed_differently_conflicts(ours, theirs, where):
     o, t = _v2_edit(ours), _v2_edit(theirs)
     r = must_merge(base, o, t, "fail")
     (c,) = r.conflicts
-    assert c.key == "track:" + ours[0] and c.unresolved and where in c.description, c.description
-    # Decided like any track conflict.
-    got = must_merge(base, o, t, "fail", {c.key: "theirs"}).merged
+    assert c.key.startswith(f"track:{ours[0]}/") and c.unresolved and where in c.setting, (c.key, c.setting)
+    assert c.description == "both changed " + c.setting
+    # Decided for that setting alone.
+    for side, want in (("theirs", t), ("ours", o)):
+        got = must_merge(base, o, t, "fail", {c.key: side}).merged
+        assert fingerprint(got.track_by_id()[ours[0]].elem) == fingerprint(want.track_by_id()[ours[0]].elem)
+    # Still decided for the whole track too (R3V's key).
+    got = must_merge(base, o, t, "fail", {"track:" + ours[0]: "theirs"}).merged
     assert fingerprint(got.track_by_id()[ours[0]].elem) == fingerprint(t.track_by_id()[ours[0]].elem)
+
+
+def _track_fp(ls, tid):
+    return fingerprint(ls.track_by_id()[tid].elem, "Sends")
+
+
+def test_each_clashing_setting_is_its_own_choice():
+    """Two settings both changed differently plus one change on each side
+    alone: two choices, with values for people; picking one each way keeps
+    both picks and everything else."""
+    base = fixture("SampleAbletonProject_v2.als")
+    decay = REVERB + "DecayTime/Manual"
+    o = _v2_edit((V2_BOUNCE, VOLUME, "0.25"), (V2_BOUNCE, decay, "4000"), (V2_BOUNCE, PAN, "-0.5"))
+    t = _v2_edit((V2_BOUNCE, VOLUME, "0.7"), (V2_BOUNCE, decay, "900"), (V2_BOUNCE, REVERB + "On/Manual", "false"))
+    r = must_merge(base, o, t, "fail")
+    got = {c.setting: c for c in r.conflicts}
+    assert set(got) == {"Mixer › Volume", "Reverb › DecayTime"}, list(got)
+    vol = got["Mixer › Volume"]
+    assert (vol.ours_value, vol.theirs_value) == ("-12.0 dB", "-3.1 dB")
+    assert (got["Reverb › DecayTime"].ours_value, got["Reverb › DecayTime"].theirs_value) == ("4000", "900")
+    assert all(c.unit == r.conflicts[0].unit and c.unresolved for c in r.conflicts)
+
+    m = must_merge(base, o, t, "fail", {vol.key: "theirs", got["Reverb › DecayTime"].key: "ours"})
+    assert not [c for c in m.conflicts if c.unresolved]
+    want = _v2_edit((V2_BOUNCE, VOLUME, "0.7"), (V2_BOUNCE, decay, "4000"), (V2_BOUNCE, PAN, "-0.5"),
+                    (V2_BOUNCE, REVERB + "On/Manual", "false"))
+    assert _track_fp(m.merged, V2_BOUNCE) == _track_fp(want, V2_BOUNCE)
+    assert not m.issues
+
+
+@pytest.mark.parametrize("strategy,vol", [("ours", "0.25"), ("theirs", "0.7")])
+def test_strategy_decides_every_setting(strategy, vol):
+    base = fixture("SampleAbletonProject_v2.als")
+    o = _v2_edit((V2_BOUNCE, VOLUME, "0.25"), (V2_BOUNCE, PAN, "-0.5"))
+    t = _v2_edit((V2_BOUNCE, VOLUME, "0.7"), (V2_BOUNCE, REVERB + "On/Manual", "false"))
+    m = must_merge(base, o, t, strategy)
+    (c,) = m.conflicts
+    assert not c.unresolved and c.resolution == ("kept ours" if strategy == "ours" else "took theirs")
+    want = _v2_edit((V2_BOUNCE, VOLUME, vol), (V2_BOUNCE, PAN, "-0.5"), (V2_BOUNCE, REVERB + "On/Manual", "false"))
+    assert _track_fp(m.merged, V2_BOUNCE) == _track_fp(want, V2_BOUNCE)
+
+
+def test_pan_and_switches_shown_for_people():
+    base = fixture("SampleAbletonProject_v2.als")
+    o = _v2_edit((V2_BOUNCE, PAN, "-0.5"), (V2_BOUNCE, REVERB + "On/Manual", "false"))
+    t = _v2_edit((V2_BOUNCE, PAN, "1"), (V2_BOUNCE, REVERB + "On/Manual", "true"))
+    if fixture("SampleAbletonProject_v2.als").track_by_id()[V2_BOUNCE].elem.find(REVERB + "On/Manual").get("Value") == "true":
+        t = _v2_edit((V2_BOUNCE, PAN, "1"))  # (on already: only pan can clash)
+    got = {c.setting: (c.ours_value, c.theirs_value) for c in must_merge(base, o, t, "fail").conflicts}
+    assert got["Mixer › Pan"] == ("25L", "50R")
+
+
+def test_both_strategy_keeps_two_tracks():
+    """"Keep both" is decided per track, and copies it as R3V does."""
+    base = fixture("SampleAbletonProject_v2.als")
+    o, t = _v2_edit((V2_BOUNCE, VOLUME, "0.25")), _v2_edit((V2_BOUNCE, VOLUME, "0.7"))
+    m = must_merge(base, o, t, "both")
+    assert any("[theirs]" in tr.name for tr in m.merged.tracks()), [tr.name for tr in m.merged.tracks()]
 
 
 def test_deep_keeps_formatting():
@@ -256,3 +331,15 @@ def test_retail():
     q = Node("Q", children=[Node("X")])
     retail(q)
     assert q.children[0].tail == "\n"
+
+
+def test_number_written_differently_is_no_change():
+    """Live re-saves 0.5011872 as 0.501187205: not a change that clashes
+    with theirs (found in Live: a merge refused over it)."""
+    base = _v2_edit((V2_BOUNCE, VOLUME, "0.5011872"))
+    ours = _v2_edit((V2_BOUNCE, VOLUME, "0.501187205"), (V2_BOUNCE, PAN, "-0.5"))
+    theirs = _v2_edit((V2_BOUNCE, VOLUME, "0.1"))
+    r = must_merge(base, ours, theirs, "fail")
+    assert r.conflicts == [], r.report()
+    got = r.merged.track_by_id()[V2_BOUNCE].elem
+    assert (got.find(VOLUME).attr("Value"), got.find(PAN).attr("Value")) == ("0.1", "-0.5")

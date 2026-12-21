@@ -27,6 +27,7 @@ acm branch new chorus-idea        # try something on a branch (changes come alon
 acm switch main                   # back to main: changes on the branch are parked
 acm merge chorus-idea             # merge it in: sets merged setting by setting
 acm merge chorus-idea --strategy both   # keep both where you both changed a track
+acm undo HEAD~1                   # a new version taking back what one version changed
 acm goto HEAD~2                   # the project as it was two versions ago
 acm goto latest                   # and back
 acm export HEAD~2 "../Old Mix Project"  # a version as a project of its own

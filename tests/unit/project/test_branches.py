@@ -249,7 +249,8 @@ def test_merge_sets_track_by_track(repo):
     with pytest.raises(MergeConflict) as e:
         repo.merge_branch("b", "", MergeOptions())
     (c,) = e.value.conflicts
-    assert c.key == "Song.als#track:14" and c.can_keep_both and c.unit == 'AudioTrack "5 Bounce + Reverb"'
+    assert c.key.startswith("Song.als#track:14/") and not c.can_keep_both
+    assert c.unit == 'AudioTrack "5 Bounce + Reverb"' and c.setting == "automation"
     assert_clean(repo)  # a merge that stops changes nothing
     res = repo.merge_branch("b", "", MergeOptions("fail", {"Song.als#track:14": "both"}))
     assert any("kept both" in l for l in res["merged"])

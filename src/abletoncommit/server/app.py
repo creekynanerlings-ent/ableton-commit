@@ -83,11 +83,13 @@ class API:
             ("GET", "/api/diff"): self.cmd(lambda q, b: ["diff", *(["--from", q["from"]] if q.get("from") else []),
                                                           *(["--to", q["to"]] if q.get("to") else [])]),
             ("GET", "/api/merge/preview"): self.cmd(lambda q, b: ["merge", _need(q, "branch"), "--preview"]),
+            ("GET", "/api/undo/preview"): self.cmd(lambda q, b: ["undo", _need(q, "ref"), "--preview"]),
             ("POST", "/api/commit"): self.cmd(self._commit),
             ("POST", "/api/branch"): self.cmd(lambda q, b: ["branch", _need(b, "op"), *_names(b)]),
             ("POST", "/api/switch"): self.cmd(lambda q, b: ["switch", _need(b, "branch"), *_force(b)]),
             ("POST", "/api/goto"): self.cmd(lambda q, b: ["goto", _need(b, "ref"), *_force(b)]),
             ("POST", "/api/merge"): self.cmd(self._merge),
+            ("POST", "/api/undo"): self.cmd(self._undo),
             ("POST", "/api/parked"): self.cmd(lambda q, b: ["parked", _need(b, "op"), _need(b, "place"),
                                                            *_resolutions(b)]),
             ("POST", "/api/discard"): self.cmd(lambda q, b: ["discard", *[str(p) for p in b.get("paths", [])],
@@ -222,6 +224,13 @@ class API:
 
     def _merge(self, q, b):
         args = ["merge", _need(b, "branch")]
+        if b.get("message"):
+            args += ["-m", str(b["message"])]
+        return args + _resolutions(b) + _force(b)
+
+
+    def _undo(self, q, b):
+        args = ["undo", _need(b, "ref")]
         if b.get("message"):
             args += ["-m", str(b["message"])]
         return args + _resolutions(b) + _force(b)

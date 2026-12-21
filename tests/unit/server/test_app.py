@@ -131,6 +131,12 @@ def test_routes_answer_as_the_command_line(client, proj):
     assert status == 200 and r["result"]["older"] is True
     status, r = client.post("/api/goto", {"project": proj, "ref": "latest"})
     assert r["result"]["older"] is False
+    status, r = client.get("/api/undo/preview", project=proj, ref="HEAD")
+    assert status == 200 and r["result"]["action"] == "undo" and r["result"]["message"].startswith("Undo")
+    status, r = client.post("/api/undo", {"project": proj, "ref": "HEAD", "message": "Take the merge back"})
+    assert status == 200 and r["result"]["action"] == "undone"
+    assert r["result"]["saved"]["message"] == "Take the merge back"
+    assert not os.path.exists(os.path.join(proj, "idea.txt"))
 
 
 def test_errors_map_to_http_statuses(client, proj, monkeypatch):
@@ -142,7 +148,7 @@ def test_errors_map_to_http_statuses(client, proj, monkeypatch):
     shutil.copy(LIVE / "Split-A.als", os.path.join(proj, "Song.als"))
     client.post("/api/commit", {"project": proj, "message": "A"})
     status, r = client.post("/api/merge", {"project": proj, "branch": "b"})
-    assert status == 409 and r["error"]["conflicts"][0]["key"] == "Song.als#track:14"
+    assert status == 409 and r["error"]["conflicts"][0]["key"].startswith("Song.als#track:14/")
     status, r = client.post("/api/merge", {"project": proj, "branch": "b", "resolve": {"Song.als#track:14": "both"}})
     assert status == 200
     monkeypatch.setattr(livecheck, "open_set", lambda root: "Song.als")

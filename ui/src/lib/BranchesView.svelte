@@ -1,6 +1,7 @@
 <script lang="ts">
   import MergeDialog from './MergeDialog.svelte'
   import { api } from './api'
+  import { branchColors } from './graph'
   import { ago, short, title } from './format'
   import { AppState, app } from './state.svelte'
 
@@ -26,7 +27,9 @@
     await app.act('Archiving', () => api.archiveBranch(app.project, b), () => `Archived ${b}`)
   }
 
-  const colour = (i: number) => `var(--purple-${(i % 6) + 1})`
+  // The same color as the branch's lane in History.
+  let laneOf = $derived(branchColors(app.allVersions.length ? app.allVersions : app.versions))
+  const colour = (name: string) => `var(--lane-${laneOf(name)})`
 </script>
 
 <section class="branches">
@@ -42,7 +45,7 @@
   <ul class="list">
     {#each app.branches as b, i (b.key)}
       <li class:current={b.current}>
-        <span class="swatch" style:background={colour(i)}></span>
+        <span class="swatch" style:background={colour(b.name)}></span>
         <div class="info">
           <div class="name">{b.name} {#if b.current}<span class="tag">current</span>{/if}</div>
           <div class="faint small">

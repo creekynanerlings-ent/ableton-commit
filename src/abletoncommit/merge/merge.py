@@ -56,6 +56,11 @@ class Conflict:
     description: str
     resolution: str
     unresolved: bool = False  # the strategy for this conflict was "fail"
+    # One setting inside a track ("track:<id>/<setting key>"): what it is and
+    # its value on each side, for people.
+    setting: str = ""
+    ours_value: str = ""
+    theirs_value: str = ""
 
 
 @dataclass
@@ -383,11 +388,19 @@ class _Merger:
             if self.deep and o is not None and t is not None:
                 # Both changed it: merge inside, value by value; a conflict
                 # only where both set the same value differently.
+                # A whole-track choice (or "both": two copies) decides it as
+                # one unit; otherwise each setting both changed is decided on
+                # its own ("track:<id>/<setting>").
+                whole = self.resolutions.get("track:" + tid) or ("both" if self.strategy == "both" else "")
+                prefix = f"track:{tid}/"
+                dm = DeepMerger(self.import_node, DEEP_SKIP,
+                                {k[len(prefix):]: v for k, v in self.resolutions.items() if k.startswith(prefix)},
+                                self.strategy if self.strategy in ("ours", "theirs") else "")
                 try:
-                    n = DeepMerger(self.import_node, DEEP_SKIP).merge(b.elem, o.elem, t.elem)
+                    n = None if whole else dm.merge(b.elem, o.elem, t.elem)
                 except ValueConflict as vc:
                     what = f"both changed {vc}" if str(vc) and vc.path[1:] else what
-                else:
+                if n is not None:
                     old = merged_by_id[tid]
                     _replace_at(tracks_elem, old, n)
                     self.set_ident(n, self.pop_ident(old) or {})
@@ -395,6 +408,11 @@ class _Merger:
                     if tid in placed:
                         placed[tid] = n
                     self.log(f"{label}: merged (changes on both sides)")
+                    for c in dm.clashes:
+                        self.result.conflicts.append(Conflict(
+                            prefix + c.key, label, f"both changed {c.setting}",
+                            {"ours": "kept ours", "theirs": "took theirs"}.get(c.choice, "unresolved (kept ours)"),
+                            not c.choice, c.setting, c.ours, c.theirs))
                     continue
             if o is None:
                 what = "deleted in ours, modified in theirs"

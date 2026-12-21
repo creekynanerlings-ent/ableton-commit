@@ -7,7 +7,7 @@ import type { Branch, HandOff, Live, Move, Project, Status, Version } from './ty
 
 /** What a file-rewriting action asks the engine when Live has the set open. */
 export interface Handover {
-  action: 'switch' | 'goto' | 'merge' | 'parked' | 'discard' | 'branch'
+  action: 'switch' | 'goto' | 'merge' | 'undo' | 'parked' | 'discard' | 'branch'
   body: Record<string, unknown>
 }
 
@@ -46,7 +46,8 @@ export class AppState {
   projects = $state<Project[]>([])
   project = $state('') // its folder
   status = $state<Status | null>(null)
-  versions = $state<Version[]>([])
+  versions = $state<Version[]>([]) // this branch's history, newest first
+  allVersions = $state<Version[]>([]) // every branch's, for the tree in History
   branches = $state<Branch[]>([])
   live = $state<Live>({ running: false })
   loading = $state(false)
@@ -85,6 +86,7 @@ export class AppState {
     remember(path)
     this.status = null
     this.versions = []
+    this.allVersions = []
     this.branches = []
     await this.refresh()
     if (bridge.present) await this.followHandOff() // (how an action that reopened the set went)
@@ -96,12 +98,14 @@ export class AppState {
     const p = this.project
     this.loading = true
     try {
-      const [status, versions, branches, live] = await Promise.all([
-        api.status(p), api.log(p, { n: 200 }), api.branches(p), api.live(p).catch(() => ({ running: false })),
+      const [status, versions, all, branches, live] = await Promise.all([
+        api.status(p), api.log(p, { n: 200 }), api.log(p, { n: 300, all: true }).catch(() => [] as Version[]),
+        api.branches(p), api.live(p).catch(() => ({ running: false })),
       ])
       if (p !== this.project) return // (another was opened meanwhile)
       this.status = status
       this.versions = versions
+      this.allVersions = all
       this.branches = branches
       this.live = live
       this.error = null
@@ -226,6 +230,7 @@ export class AppState {
     const r = h.result?.result
     if ((h.action === 'switch' || h.action === 'goto') && r) return AppState.moveNote(r as Move)
     if (h.action === 'merge') return r?.action === 'up-to-date' ? 'Nothing new to merge' : 'Merged'
+    if (h.action === 'undo') return 'Took that version back'
     if (h.action === 'discard') return 'Discarded'
     if (h.action === 'parked') return 'Done with the parked changes'
     return 'Done'

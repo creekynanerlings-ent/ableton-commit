@@ -71,8 +71,15 @@ class ConflictItem:
     base: dict | None = None
     ours: dict | None = None
     theirs: dict | None = None
+    # One setting inside a Live Set's track (key ...#track:<id>/<setting>):
+    # its value on each side, for people.
+    setting: str = ""
+    ours_value: str = ""
+    theirs_value: str = ""
 
     def __str__(self) -> str:
+        if self.setting:
+            return f"{self.file}: {self.unit} › {self.setting}: yours {self.ours_value}, theirs {self.theirs_value}"
         if self.unit == self.file:
             return f"{self.file}: {self.description}"
         return f"{self.file}: {self.unit} {self.description}"
@@ -84,7 +91,7 @@ class MergeConflict(R3VError):
     def __init__(self, conflicts: list[ConflictItem], log: list[str]) -> None:
         self.conflicts = conflicts
         self.log = log
-        lines = "\n  ".join(str(c) for c in conflicts)
+        lines = "\n  ".join(f"{c}\n      --resolve \"{c.key}=ours|theirs\"" for c in conflicts)
         super().__init__(f"{len(conflicts)} conflict(s) need a decision:\n  {lines}")
 
 
@@ -494,8 +501,11 @@ class BranchMixin:
         conflicts = []
         for c in res.conflicts:
             if c.unresolved:
+                whole_track = c.key.startswith("track:") and "/" not in c.key
                 conflicts.append(ConflictItem(key=path + SET_KEY_SEP + c.key, file=path, unit=c.unit,
-                                              description=c.description, can_keep_both=c.key.startswith("track:")))
+                                              description=c.description, can_keep_both=whole_track,
+                                              setting=c.setting, ours_value=c.ours_value,
+                                              theirs_value=c.theirs_value))
             else:
                 log.append(f"{path}: {c.unit} {c.description} -> {c.resolution}")
         h = self.store.put_bytes(res.merged.gzip())
@@ -726,41 +736,57 @@ class BranchMixin:
         exception (Live re-saves it all the time): its uncommitted changes
         are merged into what comes in, value by value, and only a value both
         changed refuses the merge."""
-        dirty = {c.path for c in changes} | {c.from_ for c in changes if c.from_}
-        sets = {c.path for c in changes if c.status == "modified" and is_set(c.path)
-                and self.rules().handler(c.path).merge == "ableton-set"}
-        base = self.load(head)
+        dirty, sets = self.dirty_paths(changes)
         theirs = self.load(target)
         base_id = self.merge_base(head, target)
         parted = self.load(base_id) if base_id else Manifest(files=[])
         touched_changes(dirty - sets, parted, theirs)
         merged, log = self.merge_with(head, target, opts, message)
+        notes = self.put_keeping_work(self.load(head), merged, changes, "merging", "a merge")
+        return {"action": "merged", "from": head, "to": merged.id, "saved": merged.id, "merged": log,
+                "relinked": notes, "kept_work": True}
+
+    def dirty_paths(self, changes: list[Change]) -> tuple[set[str], set[str]]:
+        """The paths uncommitted changes are in, and of those the Live Sets
+        that are merged with what comes (not refused)."""
+        dirty = {c.path for c in changes} | {c.from_ for c in changes if c.from_}
+        sets = {c.path for c in changes if c.status == "modified" and is_set(c.path)
+                and self.rules().handler(c.path).merge == "ableton-set"}
+        return dirty, sets
+
+    def put_keeping_work(self, base: Manifest, result: Manifest, changes: list[Change],
+                         doing: str, what: str) -> list[str]:
+        """Puts the saved version result (made from base, HEAD) in place with
+        the uncommitted changes kept on top: refused (TouchedChanges, result
+        removed) when result writes a changed file other than a Live Set, or
+        when a set's uncommitted change clashes with it. Moves the branch to
+        result; returns the relink notes."""
+        dirty, sets = self.dirty_paths(changes)
         try:
-            touched_changes(dirty - sets, base, merged)
+            touched_changes(dirty - sets, base, result)
         except TouchedChanges:
-            os.remove(self.snapshot_path(merged.id))
+            os.remove(self.snapshot_path(result.id))
             raise
         only, self.only = self.only, None
         try:
-            work, ix = self.working_manifest("Uncommitted work, kept while merging")
+            work, ix = self.working_manifest(f"Uncommitted work, kept while {doing}")
         finally:
             self.only = only
         self.save(work)
         try:
-            # The uncommitted changes on top of the merge: no choices here
-            # (they'd be mixed up with the merge's own), a clash refuses.
-            files, _ = self.merge_manifests(base, work, merged, MergeOptions())
+            # The uncommitted changes on top: no choices here (they'd be
+            # mixed up with the merge's own), a clash refuses.
+            files, _ = self.merge_manifests(base, work, result, MergeOptions())
         except MergeConflict as e:
-            os.remove(self.snapshot_path(merged.id))
+            os.remove(self.snapshot_path(result.id))
             raise TouchedChanges(sorted({c.file for c in e.conflicts} & sets) or sorted(sets)) from None
         ix.save()
-        notes = self.put_files(files, merged.id, "work " + work.id)
-        files.parents, files.message = [merged.id], "Uncommitted work with a merge around it"
+        notes = self.put_files(files, result.id, "work " + work.id)
+        files.parents, files.message = [result.id], f"Uncommitted work with {what} around it"
         self.save(files)
         self.keep_work(work.id, files.id)
-        self.set_branch_head(self.branch_name(), merged.id)
-        return {"action": "merged", "from": head, "to": merged.id, "saved": merged.id, "merged": log,
-                "relinked": notes, "kept_work": True}
+        self.set_branch_head(self.branch_name(), result.id)
+        return notes
 
     def preview_merge(self, name: str) -> dict:
         """What merging branch name would bring in and what conflicts, without

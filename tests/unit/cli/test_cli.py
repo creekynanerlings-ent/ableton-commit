@@ -137,9 +137,36 @@ def test_merge_conflict_exit_and_resolve(proj):
     code, r = js("merge", "b", folder=proj)
     assert code == 3 and r["error"]["code"] == "merge_conflict"
     (c,) = r["error"]["conflicts"]
-    assert c["key"] == "Song.als#track:14" and c["can_keep_both"] is True
-    code, r = js("merge", "b", "--resolve", "Song.als#track:14=theirs", folder=proj)
+    assert c["key"].startswith("Song.als#track:14/") and c["can_keep_both"] is False
+    assert c["setting"] == "automation" and c["ours_value"] == c["theirs_value"] == "added automation"
+    code, r = js("merge", "b", "--resolve", c["key"] + "=theirs", folder=proj)
     assert code == 0 and r["result"]["action"] == "merged"
+
+
+def test_merge_conflict_text_names_values_and_keys(proj):
+    js("commit", "-m", "v2", folder=proj)
+    js("branch", "new", "b", folder=proj)
+    shutil.copy(LIVE / "Split-B.als", os.path.join(proj, "Song.als"))
+    js("commit", "-m", "B", folder=proj)
+    js("switch", "main", folder=proj)
+    shutil.copy(LIVE / "Split-A.als", os.path.join(proj, "Song.als"))
+    js("commit", "-m", "A", folder=proj)
+    code, _, err = run("merge", "b", folder=proj)
+    assert code == 3
+    assert 'AudioTrack "5 Bounce + Reverb" › automation: yours added automation, theirs added automation' in err
+    assert '--resolve "Song.als#track:14/' in err
+
+
+def test_merge_whole_track_resolve_still_works(proj):
+    js("commit", "-m", "v2", folder=proj)
+    js("branch", "new", "b", folder=proj)
+    shutil.copy(LIVE / "Split-B.als", os.path.join(proj, "Song.als"))
+    js("commit", "-m", "B", folder=proj)
+    js("switch", "main", folder=proj)
+    shutil.copy(LIVE / "Split-A.als", os.path.join(proj, "Song.als"))
+    js("commit", "-m", "A", folder=proj)
+    code, r = js("merge", "b", "--resolve", "Song.als#track:14=both", folder=proj)
+    assert code == 0 and any("kept both" in l for l in r["result"]["merged"])
 
 
 def test_goto_and_back(proj):
@@ -278,3 +305,46 @@ def test_classify():
     assert o.classify(Busy()).exit == 5
     assert o.classify(NewerFormatError()).code == "newer_version_needed"
     assert o.classify(ValueError("x")).code == "error"
+
+
+def _bounce(proj, path, value):
+    from abletoncommit.als.als import LiveSet
+
+    p = os.path.join(proj, "Song.als")
+    ls = LiveSet.load(p)
+    ls.track_by_id()["14"].elem.find(path).set("Value", value)
+    ls.save(p)
+
+
+def test_undo_preview_conflict_and_resolve(proj):
+    vol = "DeviceChain/Mixer/Volume/Manual"
+    js("commit", "-m", "v2", folder=proj)
+    _bounce(proj, vol, "0.25")
+    _, r = js("commit", "-m", "quieter", folder=proj)
+    mid = r["result"]["saved"]["id"]
+    _bounce(proj, vol, "0.7")
+    js("commit", "-m", "louder", folder=proj)
+
+    code, r = js("undo", mid[:8], "--preview", folder=proj)
+    assert code == 0 and r["result"]["action"] == "undo" and r["result"]["message"] == 'Undo "quieter"'
+    (c,) = r["result"]["conflicts"]
+    assert c["setting"] == "Mixer › Volume" and c["ours_value"] == "-3.1 dB"
+
+    code, r = js("undo", mid[:8], folder=proj)
+    assert code == 3 and r["error"]["code"] == "merge_conflict"
+    code, r = js("undo", mid[:8], "--resolve", c["key"] + "=theirs", folder=proj)
+    assert code == 0 and r["result"]["action"] == "undone" and r["result"]["saved"]["message"] == 'Undo "quieter"'
+    code, r = js("undo", "HEAD", "--preview", folder=proj)
+    assert code == 0 and r["result"]["action"] == "undo"
+
+
+def test_undo_nothing_left(proj):
+    js("commit", "-m", "v2", folder=proj)
+    write(proj, "a.txt", "a")
+    _, r = js("commit", "-m", "a", folder=proj)
+    a = r["result"]["saved"]["id"]
+    assert js("undo", a, folder=proj)[0] == 0
+    code, r = js("undo", a, folder=proj)
+    assert code == 1 and r["error"]["code"] == "nothing_to_undo"
+    code, r = js("undo", a, "--preview", folder=proj)
+    assert code == 0 and r["result"]["action"] == "nothing"

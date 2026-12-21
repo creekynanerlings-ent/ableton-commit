@@ -40,6 +40,16 @@
   --purple-5: #8f5bff;
   --purple-6: #c3a6ff;
 
+  /* Branch lanes in History (lane 0, main, is the accent) */
+  --lane-0: #a678ff;
+  --lane-1: #ff7ad9;
+  --lane-2: #6ee0b4;
+  --lane-3: #f2c46d;
+  --lane-4: #7c8cff;
+  --lane-5: #ff9a76;
+  --lane-6: #5fd3e8;
+  --lane-7: #d07bff;
+
   /* Kinds of message. */
   --ok: #6ee0b4;
   --warn: #f2c46d;
@@ -112,6 +122,14 @@
     --mod: #a86b00;
     --add-soft: rgba(19, 138, 99, .1);
     --del-soft: rgba(201, 44, 81, .1);
+    --lane-0: #7a3cf0;
+    --lane-1: #c8318f;
+    --lane-2: #138a63;
+    --lane-3: #a8740f;
+    --lane-4: #3f50d6;
+    --lane-5: #c5532a;
+    --lane-6: #12809a;
+    --lane-7: #9b2fd6;
     --mod-soft: rgba(168, 107, 0, .1);
     --shadow: 0 10px 30px rgba(50, 20, 100, .14);
   }

@@ -1,6 +1,7 @@
 <script lang="ts">
-  // Merging a branch into yours: what comes in, then a choice for each
-  // track or file both changed (keep yours, take theirs, keep both).
+  // Merging a branch into yours: what comes in, then for each setting both
+  // branches changed differently, which branch's value to keep.
+  import ConflictPicker from './ConflictPicker.svelte'
   import { ApiError, api } from './api'
   import { short, title } from './format'
   import { app } from './state.svelte'
@@ -44,8 +45,6 @@
       busy = false
     }
   }
-
-  const LABEL: Record<Choice, string> = { ours: 'Keep yours', theirs: `Take theirs`, both: 'Keep both' }
 </script>
 
 <div class="backdrop" role="presentation" onclick={onclose}></div>
@@ -59,7 +58,7 @@
     <p>{branch} has nothing you don't have.</p>
   {:else}
     <p class="muted">
-      {preview.versions.length} version{preview.versions.length === 1 ? '' : 's'} come in, changing
+      {preview.versions.length} version{preview.versions.length === 1 ? ' comes' : 's come'} in, changing
       {preview.changes.length || 'some'} file{preview.changes.length === 1 ? '' : 's'}.
     </p>
     <ul class="incoming">
@@ -68,21 +67,12 @@
       {/each}
     </ul>
     {#if preview.conflicts.length}
-      <h3>Changed on both sides</h3>
-      {#each preview.conflicts as c (c.key)}
-        <div class="conflict">
-          <div>
-            <b>{c.unit}</b>
-            <div class="faint small">{c.file !== c.unit ? `${c.file}: ` : ''}{c.description}</div>
-          </div>
-          <div class="choices" role="radiogroup" aria-label={c.unit}>
-            {#each (c.can_keep_both ? ['ours', 'theirs', 'both'] : ['ours', 'theirs']) as Choice[] as ch}
-              <button class:picked={choices[c.key] === ch} role="radio" aria-checked={choices[c.key] === ch}
-                onclick={() => (choices[c.key] = ch)}>{LABEL[ch]}</button>
-            {/each}
-          </div>
-        </div>
-      {/each}
+      <h3>Changed differently on both branches</h3>
+      <p class="muted small">Pick which branch's value to keep. Everything else both branches changed is
+        combined automatically.</p>
+      <ConflictPicker conflicts={preview.conflicts} bind:choices ours={app.branch} theirs={branch} />
+    {:else}
+      <p class="muted small">Changes from both branches are combined; nothing clashes.</p>
     {/if}
     <label class="msg">
       <span class="muted small">Description</span>
@@ -144,27 +134,6 @@
     margin-left: 6px;
     font-size: var(--fs-xs);
     color: var(--warn);
-  }
-
-  .conflict {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    align-items: center;
-    padding: 8px 0;
-    border-top: 1px solid var(--line-soft);
-  }
-
-  .choices {
-    display: flex;
-    gap: 4px;
-    flex: none;
-  }
-
-  .choices button.picked {
-    background: var(--accent-soft);
-    border-color: var(--accent);
-    color: var(--accent-text);
   }
 
   .msg {

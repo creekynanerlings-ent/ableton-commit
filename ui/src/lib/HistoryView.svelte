@@ -1,6 +1,8 @@
 <script lang="ts">
   import SetChanges from './SetChanges.svelte'
+  import UndoDialog from './UndoDialog.svelte'
   import { api } from './api'
+  import { branchColors, layout } from './graph'
   import { ago, details, isMerge, short, title } from './format'
   import { AppState, app } from './state.svelte'
   import type { DiffFile, Version } from './types'
@@ -8,6 +10,7 @@
   let selected = $state<Version | null>(null)
   let files = $state<DiffFile[] | null>(null)
   let loadingDiff = $state(false)
+  let undoing = $state<Version | null>(null)
 
   async function pick(v: Version) {
     selected = v
@@ -34,20 +37,62 @@
   }
 
   let here = $derived(app.status?.version ?? '')
+
+  // The tree: every branch (or just this one), lanes beside the versions.
+  let every = $state(true)
+  let shown = $derived(every && app.allVersions.length ? app.allVersions : app.versions)
+  let graph = $derived(layout(shown))
+  let colorOf = $derived(branchColors(app.allVersions.length ? app.allVersions : shown))
+  let byId = $derived(new Map(app.allVersions.concat(app.versions).map(v => [v.id, v])))
+  $effect(() => {
+    if (selected && !shown.some(v => v.id === selected?.id)) selected = null // (hidden by "This branch")
+  })
+  let branched = $derived(new Set(shown.map(v => v.made_on || 'main')).size > 1)
+
+  const LANE = 12 // px between lanes
+  const DOT = 20 // the dot's height in a row (3px above it): level with the title
+  const x = (k: number) => 7 + k * LANE
+
+  /** Where a version came from, in words: a branch's start, or a merge. */
+  function origin(v: Version): string {
+    const on = v.made_on || 'main'
+    const p = v.parents.map(id => byId.get(id))
+    if (p.length > 1 && p[1]) return `Merged ${p[1].made_on || 'main'} into ${on}`
+    if (p[0] && (p[0].made_on || 'main') !== on) return `Started ${on} from ${short(p[0].id)} on ${p[0].made_on || 'main'}`
+    return ''
+  }
 </script>
 
 <section class="history">
+  <div class="list">
+  {#if app.allVersions.length && (branched || !every)}
+    <div class="scope" role="radiogroup" aria-label="Which versions">
+      <button role="radio" aria-checked={every} class:picked={every} onclick={() => (every = true)}>All branches</button>
+      <button role="radio" aria-checked={!every} class:picked={!every} onclick={() => (every = false)}>This branch</button>
+    </div>
+  {/if}
   <ol class="versions">
-    {#each app.versions as v (v.id)}
+    {#each shown as v, i (v.id)}
+      {@const row = graph.rows[i]}
       <li>
-        <button class="version" class:active={selected?.id === v.id} onclick={() => pick(v)}>
-          <span class="dot" class:merge={isMerge(v)} class:here={v.id === here}></span>
+        <button class="version" class:active={selected?.id === v.id} onclick={() => pick(v)}
+          style:padding-left="{x(graph.width - 1) + 16}px">
+          <svg class="tree" width={x(graph.width - 1) + 7} aria-hidden="true">
+            {#each row.up as s}
+              <line x1={x(s.from)} y1="0" x2={x(s.to)} y2={DOT} style:stroke="var(--lane-{s.color})" />
+            {/each}
+            {#each row.down as s}
+              <line x1={x(s.from)} y1={DOT} x2={x(s.to)} y2="100%" style:stroke="var(--lane-{s.color})" />
+            {/each}
+            <circle cx={x(row.lane)} cy={DOT} r={v.id === here ? 5 : 4} class:merge={isMerge(v)} class:here={v.id === here}
+              style:--c="var(--lane-{row.color})" />
+          </svg>
           <span class="main">
             <span class="title">{title(v.message) || '(no message)'}</span>
             <span class="meta faint">
               {short(v.id)} · {v.author} · {ago(v.time, app.now)}
               {#if v.branches?.length}
-                {#each v.branches as b}<span class="tag">{b}</span>{/each}
+                {#each v.branches as b}<span class="tag" style:--c="var(--lane-{colorOf(b)})">{b}</span>{/each}
               {/if}
               {#if v.id === here}<span class="tag here">you are here</span>{/if}
             </span>
@@ -58,17 +103,23 @@
       <li class="muted empty">No versions yet: commit your first one.</li>
     {/each}
   </ol>
+  </div>
 
   <aside class="detail">
     {#if selected}
       <h2>{title(selected.message)}</h2>
       {#if details(selected.message)}<p class="body">{details(selected.message)}</p>{/if}
       <p class="faint meta">{short(selected.id)} · {selected.author} · {new Date(selected.time).toLocaleString()}</p>
+      {#if origin(selected)}<p class="origin">{origin(selected)}</p>{/if}
       <div class="actions">
         <button class="primary" disabled={selected.id === here || !!app.working} onclick={() => selected && gotoVersion(selected)}>
           {selected.id === app.versions[0]?.id ? 'Go to latest' : 'Go to this version'}
         </button>
         <button disabled={!!app.working} onclick={() => selected && exportCopy(selected)}>Open as a copy</button>
+        {#if selected.parents.length && !app.status?.on_older_version && app.versions.some(v => v.id === selected?.id)}
+          <button disabled={!!app.working} onclick={() => (undoing = selected)}
+            title="A new version that takes back what this one changed; everything after it stays">Undo this version</button>
+        {/if}
       </div>
       <h3>What it changed</h3>
       {#if loadingDiff}
@@ -89,6 +140,9 @@
     {/if}
   </aside>
 </section>
+{#if undoing}
+  <UndoDialog version={undoing} onclose={() => (undoing = null)} />
+{/if}
 
 <style>
   .history {
@@ -116,6 +170,7 @@
   }
 
   .version {
+    position: relative;
     width: 100%;
     display: flex;
     gap: 10px;
@@ -131,23 +186,64 @@
     border-color: var(--accent-line);
   }
 
-  .dot {
-    width: 10px;
-    height: 10px;
-    margin-top: 4px;
-    border-radius: 50%;
-    border: 2px solid var(--accent);
-    flex: none;
+  .list {
+    display: grid;
+    gap: 6px;
+    align-content: start;
+    min-height: 0;
   }
 
-  .dot.merge {
-    border-color: var(--purple-2);
-    background: var(--purple-2);
+  .scope {
+    display: flex;
+    gap: 4px;
   }
 
-  .dot.here {
-    background: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
+  .scope button {
+    font-size: var(--fs-sm);
+    padding: 3px 10px;
+  }
+
+  .scope button.picked {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent-text);
+  }
+
+  .tree {
+    position: absolute;
+    left: 4px;
+    top: -3px; /* (past the row's edges: no gaps between rows) */
+    height: calc(100% + 6px);
+    overflow: visible;
+  }
+
+  .tree line {
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+
+  .tree circle {
+    fill: var(--panel);
+    stroke: var(--c);
+    stroke-width: 2;
+  }
+
+  .tree circle.merge {
+    fill: var(--c);
+    stroke: var(--panel);
+    stroke-width: 1.5;
+  }
+
+  .tree circle.here {
+    fill: var(--c);
+    stroke: var(--text);
+    stroke-width: 2;
+  }
+
+  .origin {
+    margin: 4px 0 0;
+    font-size: var(--fs-sm);
+    color: var(--accent-text);
   }
 
   .main {
@@ -169,8 +265,8 @@
     margin-left: 6px;
     padding: 0 6px;
     border-radius: 8px;
-    background: var(--panel-3);
-    color: var(--accent-text);
+    background: color-mix(in srgb, var(--c, var(--accent)) 18%, transparent);
+    color: var(--c, var(--accent-text));
   }
 
   .tag.here {

@@ -17,11 +17,12 @@ You don't need to know anything about programming to use it.
 5. [Add it to your song](#add-it-to-your-song)
 6. [Save a version](#save-a-version)
 7. [Look back at old versions](#look-back-at-old-versions)
-8. [Try an idea without risking your song (branches)](#try-an-idea-without-risking-your-song-branches)
-9. [Keep the idea (merge)](#keep-the-idea-merge)
-10. [When Live closes and reopens your song](#when-live-closes-and-reopens-your-song)
-11. [Problems and fixes](#problems-and-fixes)
-12. [Remove Ableton Commit](#remove-ableton-commit)
+8. [Take back one version (undo)](#take-back-one-version-undo)
+9. [Try an idea without risking your song (branches)](#try-an-idea-without-risking-your-song-branches)
+10. [Keep the idea (merge)](#keep-the-idea-merge)
+11. [When Live closes and reopens your song](#when-live-closes-and-reopens-your-song)
+12. [Problems and fixes](#problems-and-fixes)
+13. [Remove Ableton Commit](#remove-ableton-commit)
 
 ---
 
@@ -147,6 +148,14 @@ were never saved as a version are gone.
 Open the **History** tab. It lists every version, newest at the top, with
 your notes. **"You are here"** marks the version you're on.
 
+The colored lines on the left are a **tree** of your branches: each branch has
+its own color (main is purple), a line splits off where a branch started, and
+joins back in where it was merged. Click **This branch** at the top to see
+only the versions that led to where you are; **All branches** shows them all.
+Clicking a version that started a branch, or a merge, says so under its name
+("Started *faster chorus* from … on main", "Merged *faster chorus* into
+main").
+
 Click a version to see what it changed. Then you can:
 
 - **Open as a copy**: puts that old version in a **separate project folder**
@@ -160,6 +169,31 @@ Click a version to see what it changed. Then you can:
 - **Back to latest** (at the top of the **Changes** tab while you're on an
   older version), or **Go to latest** on the newest version in **History**:
   takes you back to the newest version.
+
+---
+
+## Take back one version (undo)
+
+Changed something a few versions ago and want only **that** change gone,
+keeping everything you did after it? Use **Undo this version**:
+
+1. In **History**, click the version.
+2. Click **Undo this version**. It shows what goes back.
+3. Click **Undo it**. A new version is saved that takes back just what that
+   version changed (in a song, only the settings it changed). Nothing is
+   deleted: the old version is still in History, and you can undo the undo.
+
+If a **later** version changed the same setting again, it asks for each one:
+
+- **Keep current**: leave it as it is now.
+- **Take back**: put it back to how it was before that version.
+
+(Changes you hadn't saved as a version are kept. Like a merge, Live closes
+and reopens the song for a moment.)
+
+> **Go to this version** is different: it turns your *whole* song back into
+> that old version. **Undo this version** takes back only what *one* version
+> changed.
 
 ---
 
@@ -200,12 +234,19 @@ Liked the idea? **Merge** brings it into your main song.
    the other changes something else on that track.
    Changes you hadn't saved as a version are kept and combined too.
 4. Only if **both** branches changed the **same setting** differently (the
-   same volume, the same effect knob, or the same plugin) does it ask what to
-   do for that track:
-   - **Keep yours**: keep the track as it is here.
-   - **Take theirs**: use the track from the other branch.
-   - **Keep both**: keep both versions of the track side by side, so you can
-     choose by ear.
+   same volume, the same effect knob, or the same plugin) does it ask. Each
+   such setting gets one row, grouped by track, with a button for each branch
+   showing its value, for example:
+
+   | BASS › Mixer › Volume | **main** −16.3 dB | **faster chorus** −6.0 dB |
+   |---|---|---|
+
+   Click the branch whose value you want. **Take everything from** at the top
+   picks one branch for all of them at once. Everything else is combined
+   either way.
+   - If one branch **deleted** a track the other changed, you choose for the
+     whole track, and there's a third button, **Keep both**: both versions of
+     the track side by side, so you can choose by ear.
 
 Live closes and reopens the song with the merged result, saved as a new
 version.
@@ -218,8 +259,8 @@ version.
 
 ## When Live closes and reopens your song
 
-**Go to this version**, **Switch**, **Merge** and bringing back parked
-changes all rewrite your song's files. Live keeps the open song in memory and
+**Go to this version**, **Undo this version**, **Switch**, **Merge** and
+bringing back parked changes all rewrite your song's files. Live keeps the open song in memory and
 would save its own copy over the new files, so Ableton Commit has Live close
 the song for a moment:
 

@@ -37,6 +37,8 @@ ACTIONS = {
     "goto": lambda b: ["goto", _need(b, "ref")],
     "merge": lambda b: ["merge", _need(b, "branch"), *(["-m", str(b["message"])] if b.get("message") else []),
                         *_resolutions(b)],
+    "undo": lambda b: ["undo", _need(b, "ref"), *(["-m", str(b["message"])] if b.get("message") else []),
+                       *_resolutions(b)],
     "parked": lambda b: ["parked", _need(b, "op"), _need(b, "place")],
     "discard": lambda b: ["discard", *[str(p) for p in b.get("paths", [])], *(["--all"] if b.get("all") else [])],
     "branch": lambda b: ["branch", _need(b, "op"), _need(b, "name"), *(["--from", str(b["from"])] if b.get("from") else [])],
