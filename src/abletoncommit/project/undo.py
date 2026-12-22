@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..store import manifest as mf
 from ..store.manifest import Manifest
-from .merging import MergeConflict, MergeOptions, file_changes
+from .merging import MergeConflict, MergeOptions, changes_either_way, file_changes
 from .repo import R3VError, is_set
 
 if TYPE_CHECKING:  # (each mixin's self: the Repo they make up, __init__.py)
@@ -69,6 +69,7 @@ class UndoMixin:
                 out["action"] = "nothing"
         except MergeConflict as e:
             out["conflicts"] = e.conflicts
+            out["changes"] = changes_either_way(lambda opts: self._undo_target(id, opts)[:2])
         return out
 
     def undo_version(self: Repo, ref: str, message: str, opts: MergeOptions) -> dict:

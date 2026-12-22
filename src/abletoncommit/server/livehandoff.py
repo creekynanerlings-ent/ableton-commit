@@ -23,14 +23,13 @@ from __future__ import annotations
 import glob
 import os
 import shutil
-import subprocess
 import sys
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Callable
 
-from ..platform import livecheck
+from ..platform import livecheck, opening
 
 PLACEHOLDER = "Ableton Commit – switching.als"
 # Seconds the project's sets must stay unchanged before the action runs.
@@ -237,12 +236,12 @@ def reopen_target(root: str, was: str) -> str:
 
 def live_app() -> str:
     """The running Live: its .app on macOS, its .exe on Windows ("" if none)."""
+    import psutil
+
     for pid in livecheck.live_pids():
         try:
-            import psutil
-
             exe = psutil.Process(pid).exe()
-        except Exception:  # pragma: no cover
+        except (psutil.Error, OSError):  # pragma: no cover - gone, or not ours to read
             continue
         if sys.platform == "darwin" and ".app/" in exe:
             return exe[: exe.index(".app/") + 4]
@@ -278,13 +277,4 @@ def make_placeholder() -> str:
 def open_in_live(path: str) -> None:  # pragma: no cover - opens a set in Live
     """Opens a set in the Live that is running (not whichever Live the system
     would pick)."""
-    app = live_app()
-    if sys.platform == "darwin":
-        subprocess.Popen(["open", "-a", app, path] if app else ["open", path])
-    elif sys.platform == "win32":
-        if app:
-            subprocess.Popen([app, path], close_fds=True)
-        else:
-            os.startfile(path)  # type: ignore[attr-defined]
-    else:
-        subprocess.Popen(["xdg-open", path])
+    opening.open_path(path, live_app())

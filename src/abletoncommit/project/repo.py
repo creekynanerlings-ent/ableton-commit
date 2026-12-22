@@ -707,7 +707,7 @@ def default_author() -> str:
         return a
     try:
         name = getpass.getuser()
-    except Exception:
+    except (OSError, KeyError, ImportError):  # no login name (a service, a container)
         return "unknown"
     return re.split(r"[\\/]", name)[-1] or "unknown"
 

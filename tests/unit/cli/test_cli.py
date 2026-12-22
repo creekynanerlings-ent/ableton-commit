@@ -460,3 +460,122 @@ def test_rules_needing_a_newer_r3v_are_refused(proj):
     assert code != 0 and "needs R3V 9.0 or later" in r["error"]["message"]
     write(proj, ".r3v.yaml", 'requires: "0.3"\n')
     assert js("commit", "-m", "a", folder=proj)[0] == 0
+
+
+# --- the branching commands' plain-text output, and the paths --json tests
+# above don't take ---
+
+
+def test_branch_text_new_from_and_delete(proj):
+    js("commit", "-m", "first mix", folder=proj)
+    write(proj, "x.txt", "x")
+    js("commit", "-m", "louder", folder=proj)
+    code, out, _ = run("branch", folder=proj)
+    assert code == 0 and out.startswith("* main") and "louder" in out
+
+    code, r = js("branch", "new", "old idea", "--from", "HEAD~1", folder=proj)
+    res = r["result"]
+    assert code == 0 and res["from"] == "HEAD~1" and res["move"]["branch"] == "old idea"
+    assert not os.path.exists(os.path.join(proj, "x.txt"))  # the files are the older version's
+    code, out, _ = run("branch", "new", "another", folder=proj)
+    assert "started branch another at" in out
+
+    js("switch", "main", folder=proj)
+    js("branch", "archive", "old idea", folder=proj)
+    code, r = js("branch", "delete", "old idea", folder=proj)
+    assert code == 0 and r["result"] == {"op": "delete", "key": "old idea"}
+    code, out, _ = run("branch", "archived", folder=proj)
+    assert "old idea" not in out
+
+
+def test_switch_text_says_what_was_parked_and_brought_back(proj):
+    js("commit", "-m", "a", folder=proj)
+    js("branch", "new", "idea", folder=proj)
+    write(proj, "draft.txt", "not committed")
+    code, out, _ = run("switch", "main", folder=proj)
+    assert code == 0 and out.startswith("on main, version ")
+    assert "parked your changes (1 file(s))" in out
+    code, out, _ = run("switch", "idea", folder=proj)
+    assert "brought back the changes parked here (1 file(s))" in out
+
+
+def test_merge_text_preview_merged_and_nothing_new(proj):
+    js("commit", "-m", "a", folder=proj)
+    js("branch", "new", "idea", folder=proj)
+    write(proj, "idea.txt", "x")
+    js("commit", "-m", "wip", folder=proj)
+    js("switch", "main", folder=proj)
+    code, r = js("merge", "idea", "--preview", folder=proj)
+    assert r["result"]["versions"][0]["wip"] is True  # an unfinished-looking version is marked
+    code, out, _ = run("merge", "idea", "--preview", folder=proj)
+    assert code == 0 and "1 version(s) come in" in out and "added" in out and "idea.txt" in out
+    code, out, _ = run("merge", "idea", folder=proj)
+    assert code == 0 and out.startswith("merged idea: version ")
+    code, out, _ = run("merge", "idea", folder=proj)
+    assert "idea has nothing new for you" in out
+
+
+def test_merge_preview_text_lists_conflicts_with_keys(proj):
+    js("commit", "-m", "v2", folder=proj)
+    js("branch", "new", "b", folder=proj)
+    shutil.copy(LIVE / "Split-B.als", os.path.join(proj, "Song.als"))
+    js("commit", "-m", "B", folder=proj)
+    js("switch", "main", folder=proj)
+    shutil.copy(LIVE / "Split-A.als", os.path.join(proj, "Song.als"))
+    js("commit", "-m", "A", folder=proj)
+    code, out, _ = run("merge", "b", "--preview", folder=proj)
+    assert code == 0 and "  ! " in out and "(key Song.als#track:14/" in out
+    assert "modified  Song.als" in out  # the file it changes, whichever way it is settled
+
+
+def test_undo_text(proj):
+    vol = "DeviceChain/Mixer/Volume/Manual"
+    js("commit", "-m", "v2", folder=proj)
+    _bounce(proj, vol, "0.25")
+    _, r = js("commit", "-m", "quieter", folder=proj)
+    mid = r["result"]["saved"]["id"][:8]
+    _bounce(proj, vol, "0.7")
+    js("commit", "-m", "louder", folder=proj)
+    code, out, _ = run("undo", mid, "--preview", folder=proj)
+    assert code == 0 and f"undoing {mid}" in out and "changes 1 file(s)" in out and "(key " in out
+    code, r = js("undo", mid, "--preview", folder=proj)
+    key = r["result"]["conflicts"][0]["key"]
+    code, out, _ = run("undo", mid, "--resolve", key + "=theirs", folder=proj)
+    assert code == 0 and out.startswith(f"undid {mid}") and "took theirs" in out
+    code, out, _ = run("undo", mid, "--preview", folder=proj)
+    assert "nothing to undo" in out
+
+
+def test_parked_on_an_older_version_by_branch_at_version(proj):
+    js("commit", "-m", "a", folder=proj)
+    write(proj, "x.txt", "x")
+    js("commit", "-m", "b", folder=proj)
+    _, r = js("goto", "HEAD~1", folder=proj)
+    older = r["result"]["to"]
+    write(proj, "draft.txt", "d")
+    js("goto", "latest", folder=proj)
+    code, out, _ = run("parked", folder=proj)
+    assert f"main@{older[:10]}  1 file(s)" in out
+    assert run("parked", "bring", folder=proj)[0] == 2  # which parked changes?
+
+    code, r = js("parked", "bring", f"main@{older[:8]}", folder=proj)
+    assert code == 0 and r["result"]["op"] == "bring" and r["result"]["at"] == older
+    assert os.path.exists(os.path.join(proj, "draft.txt"))
+    js("commit", "-m", "with the draft", folder=proj)
+
+    js("goto", "HEAD~1", folder=proj)
+    write(proj, "draft2.txt", "d")
+    js("goto", "latest", folder=proj)
+    code, out, _ = run("parked", "discard", "main@HEAD~1", folder=proj)
+    assert code == 0 and "discarded the changes parked on main@HEAD~1" in out
+    assert js("parked", folder=proj)[1]["result"]["parked"] == []
+
+
+def test_discard_only_the_paths_named(proj):
+    js("commit", "-m", "a", folder=proj)
+    write(proj, "Samples/a.wav", "a")
+    write(proj, "b.txt", "b")
+    code, r = js("discard", "Samples", folder=proj)
+    assert code == 0 and [c["path"] for c in r["result"]["discarded"]] == ["Samples/a.wav"]
+    assert not os.path.exists(os.path.join(proj, "Samples", "a.wav"))
+    assert os.path.exists(os.path.join(proj, "b.txt"))

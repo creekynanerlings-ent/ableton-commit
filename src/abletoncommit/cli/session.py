@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from ..platform import livecheck
 from ..project import MergeOptions, Repo
+from ..project.repo import Busy
 from . import output as o
 
 
@@ -30,7 +31,7 @@ class Session:
         else:
             try:
                 self.release = self.repo.lock(0, command)
-            except Exception:  # someone else has it: read it as it is
+            except Busy:  # someone else has it: read it as it is
                 out.extra.update({"busy": True})
                 holder = self.repo.lock_holder()
                 if holder:

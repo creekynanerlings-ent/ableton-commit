@@ -17,7 +17,6 @@ import io
 import json
 import mimetypes
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -30,7 +29,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .. import __version__
 from ..cli import main as climain
-from ..platform import livecheck
+from ..platform import livecheck, opening
 from ..project import R3VError, Repo
 from . import backupjobs, livehandoff, registry
 
@@ -340,12 +339,7 @@ def _open_url(url: str) -> None:  # pragma: no cover - opens a window
 
 
 def _open_with_system(path: str) -> None:  # pragma: no cover - opens a window
-    if sys.platform == "win32":
-        os.startfile(path)  # type: ignore[attr-defined]
-    elif sys.platform == "darwin":
-        subprocess.Popen(["open", path])
-    else:
-        subprocess.Popen(["xdg-open", path])
+    opening.open_path(path)
 
 
 # --- HTTP ---

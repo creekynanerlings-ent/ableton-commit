@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -416,6 +417,7 @@ class MergeMixin:
                 out["same_files_as"] = target
         except MergeConflict as e:
             out["conflicts"] = e.conflicts
+            out["changes"] = changes_either_way(lambda opts: (o, self.merge_manifests(b, o, t, opts)[0]))
         return out
 
 
@@ -433,6 +435,20 @@ def touched_changes(dirty: set[str], a: Manifest, b: Manifest) -> None:
     hit = sorted(p for p in dirty if rules or h(af, p) != h(bf, p))
     if hit:
         raise TouchedChanges(hit)
+
+
+def changes_either_way(result: Callable[[MergeOptions], tuple[Manifest, Manifest]]) -> list[Change]:
+    """The files a merge or undo with conflicts changes, whichever way they
+    are settled: what keeping yours changes, and what taking theirs does."""
+    seen: dict[str, Change] = {}
+    for strategy in ("ours", "theirs"):
+        try:
+            before, after = result(MergeOptions(strategy))
+        except MergeConflict:  # pragma: no cover - ours/theirs settle every conflict
+            continue
+        for c in file_changes(before, after):
+            seen.setdefault(c.path, c)
+    return sorted(seen.values(), key=lambda c: c.path)
 
 
 def file_changes(a: Manifest, b: Manifest) -> list[Change]:
