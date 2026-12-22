@@ -29,6 +29,7 @@ KEPT_WORK_FILE = "kept-work"
 
 
 class ParkedHere(R3VError):
+    """Changes are parked at this place already, so new ones can't be."""
     code = "changes_parked_here"
 
     def __init__(self) -> None:
@@ -38,7 +39,9 @@ class ParkedHere(R3VError):
 class ParkingMixin:
     # --- parking ---
 
+    """The Repo's parking: unsaved changes kept aside on a switch, and brought back on return."""
     def _parked_path(self: Repo, branch: str, at: str) -> str:
+        """The record of the changes parked at a branch (and version)."""
         return os.path.join(self.dir, PARKED_DIR, _parked_file(branch, at))
 
     def parked_sets(self: Repo) -> list[dict]:
@@ -60,9 +63,19 @@ class ParkingMixin:
         return out
 
     def parked_at(self: Repo, branch: str, at: str) -> dict | None:
+        """The changes parked at a place.
+
+        Args:
+            branch: The branch.
+            at: The version ("" for the branch's latest).
+
+        Returns:
+            Their record, or None.
+        """
         return next((p for p in self.parked_sets() if p["branch"] == branch and p.get("at", "") == at), None)
 
     def _write_parked(self: Repo, p: dict) -> None:
+        """Writes the record of parked changes."""
         rec = {"version": p["version"], "base": p["base"], "branch": p["branch"]}
         if p.get("at"):
             rec["at"] = p["at"]
@@ -70,6 +83,7 @@ class ParkingMixin:
         write_atomic(self._parked_path(p["branch"], p.get("at", "")), (gojson.marshal_indent(rec) + "\n").encode())
 
     def drop_parked(self: Repo, p: dict) -> None:
+        """Removes the record of parked changes (their snapshot stays)."""
         try:
             os.remove(self._parked_path(p["branch"], p.get("at", "")))
         except FileNotFoundError:
@@ -248,6 +262,15 @@ class ParkingMixin:
         return notes
 
     def discard_parked(self: Repo, branch: str, at: str) -> None:
+        """Throws away the changes parked at a place, and their snapshot.
+
+        Args:
+            branch: The branch.
+            at: The version ("" for the branch's latest).
+
+        Raises:
+            R3VError: Nothing is parked there.
+        """
         p = self.parked_at(branch, at)
         if p is None:
             raise R3VError("nothing is parked there")
@@ -259,4 +282,5 @@ class ParkingMixin:
 
 
 def _parked_file(branch: str, at: str) -> str:
+    """The file name of a parked set's record: ``BRANCH.json`` or ``BRANCH@VERSION.json``."""
     return f"{branch}.json" if not at else f"{branch}@{at}.json"

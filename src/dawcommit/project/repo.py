@@ -53,10 +53,17 @@ META_DIR = ".r3v"
 
 
 class R3VError(Exception):
+    """An error from a project command, with a code the CLI and the server report.
+
+    Attributes:
+        code: The machine-readable error code (``--json`` and the API's
+            ``error.code``); subclasses set their own.
+    """
     code = "error"
 
 
 class NotRepo(R3VError):
+    """The folder isn't a tracked project (no ``.r3v`` folder in it or above it)."""
     code = "not_a_project"
 
     def __init__(self) -> None:
@@ -64,10 +71,12 @@ class NotRepo(R3VError):
 
 
 class UnknownKind(R3VError):
+    """The folder doesn't look like a project R3V knows (no Live set, no rules file)."""
     pass
 
 
 class NothingToSnapshot(R3VError):
+    """Raised by a commit when nothing changed since the last version."""
     code = "nothing_changed"
 
     def __init__(self) -> None:
@@ -75,6 +84,7 @@ class NothingToSnapshot(R3VError):
 
 
 class Dirty(R3VError):
+    """The project has changes not saved as a version, and the command needs none."""
     code = "unsaved_changes"
 
     def __init__(self, detail: str = "") -> None:
@@ -83,6 +93,7 @@ class Dirty(R3VError):
 
 
 class OlderVersion(R3VError):
+    """The project is on an older version, and the command needs the latest one."""
     code = "on_older_version"
 
     def __init__(self) -> None:
@@ -90,6 +101,7 @@ class OlderVersion(R3VError):
 
 
 class SwitchUnfinished(R3VError):
+    """A switch stopped half-way, so the files are partly another version."""
     code = "switch_unfinished"
 
     def __init__(self) -> None:
@@ -97,6 +109,12 @@ class SwitchUnfinished(R3VError):
 
 
 class Busy(R3VError):
+    """Another R3V command or window holds the project's lock.
+
+    Attributes:
+        holder: What ``lock-holder.json`` says about the holder (program,
+            command, pid), or None when it couldn't be read.
+    """
     code = "project_busy"
 
     def __init__(self, holder: dict | None = None) -> None:
@@ -109,6 +127,11 @@ class Busy(R3VError):
 
 
 class FilesInUse(R3VError):
+    """Files another program has open, so they can't be read or replaced.
+
+    Attributes:
+        paths: The project-relative paths that are in use.
+    """
     def __init__(self, paths: list[str]) -> None:
         self.paths = paths
         super().__init__(f"{', '.join(paths)} is in use by another program (Live writing a Freeze file?): "
@@ -116,14 +139,28 @@ class FilesInUse(R3VError):
 
 
 class BadRules(R3VError):
+    """The project's ``.r3v.yaml`` rules file can't be read or is invalid."""
     pass
 
 
 def now_rfc3339() -> str:
+    """The current UTC time, as R3V writes it.
+
+    Returns:
+        The time as ``YYYY-MM-DDTHH:MM:SSZ``.
+    """
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def is_set(rel: str) -> bool:
+    """Whether a path names a Live Set.
+
+    Args:
+        rel: A project-relative (or any) path.
+
+    Returns:
+        True for a ``.als`` file, in any letter case.
+    """
     return os.path.splitext(rel)[1].lower() == ".als"
 
 
@@ -135,30 +172,57 @@ _OMIT_EMPTY = {"name", "branch", "remote", "workspace_id", "tip", "steps"}
 
 
 class Config:
+    """The project's ``.r3v/config.json``: its id, name, author, branch and tip.
+
+    Fields R3V knows are written in its order; any others read from the file
+    are kept and written back after them.
+
+    Attributes:
+        data: The fields as read, by name.
+    """
     def __init__(self, data: dict | None = None) -> None:
         self.data: dict = dict(data or {})
 
     def get(self, k: str, default=""):
+        """A field's value.
+
+        Args:
+            k: The field's name.
+            default: What to return when the field is missing or null.
+
+        Returns:
+            The value, or default.
+        """
         v = self.data.get(k)
         return default if v is None else v
 
     def set(self, k: str, v) -> None:
+        """Sets a field.
+
+        Args:
+            k: The field's name.
+            v: Its new value.
+        """
         self.data[k] = v
 
     @property
     def project_id(self) -> str:
+        """The project's random id, made once by ``dcm init``."""
         return self.get("project_id")
 
     @property
     def name(self) -> str:
+        """The project's name (its folder's, without " Project")."""
         return self.get("name")
 
     @property
     def author(self) -> str:
+        """The author new versions are saved under, unless R3V_AUTHOR says otherwise."""
         return self.get("author")
 
     @property
     def branch(self) -> str:
+        """The branch the project is on (empty for main)."""
         return self.get("branch")
 
     @branch.setter
@@ -167,6 +231,7 @@ class Config:
 
     @property
     def tip(self) -> str:
+        """On an older version: the latest version of the branch (empty when on the latest)."""
         return self.get("tip")
 
     @tip.setter
@@ -175,9 +240,16 @@ class Config:
 
     @property
     def remote(self):
+        """R3V's remote settings, kept as read (DAW Commit has no remotes)."""
         return self.data.get("remote")
 
     def encode(self) -> bytes:
+        """The config as R3V writes it.
+
+        Returns:
+            Indented JSON with a trailing newline, R3V's fields first and empty
+            optional ones left out.
+        """
         out = {}
         for k in _CONFIG_FIELDS:
             v = self.data.get(k)
@@ -191,6 +263,14 @@ class Config:
 
 
 def _json_safe(v):
+    """A copy of a JSON value with its dicts and lists copied too.
+
+    Args:
+        v: A value read from JSON.
+
+    Returns:
+        The same value, with no container shared with the input.
+    """
     if isinstance(v, dict):
         return {k: _json_safe(x) for k, x in v.items()}
     if isinstance(v, list):
@@ -203,6 +283,16 @@ def _json_safe(v):
 
 @dataclass
 class Change:
+    """One path's change between a version and the files on disk.
+
+    Attributes:
+        path: The project-relative path.
+        status: ``added``, ``modified``, ``deleted``, ``untracked`` (on disk,
+            but the rules now leave it out) or ``renamed``.
+        from_: For ``renamed``: the path it was moved from.
+        edited: For ``renamed``: its content changed too.
+        set_diff: For a modified Live Set: what changed in it.
+    """
     path: str
     # "added" | "modified" | "deleted" | "untracked" (still on disk, but the
     # rules now leave it out) | "renamed" (moved from from_; edited when its
@@ -220,6 +310,14 @@ HASH_WORKERS = min(os.cpu_count() or 4, 8)
 
 @dataclass
 class Scanned:
+    """A file found by scanning the project folder.
+
+    Attributes:
+        rel: The project-relative path, slash-separated.
+        size: Its size in bytes.
+        mtime: Its modification time in nanoseconds.
+        ignored: The rules leave it out of versions.
+    """
     rel: str
     size: int
     mtime: int
@@ -252,6 +350,20 @@ class _Base:
 
     @classmethod
     def init(cls, root: str, author: str = ""):
+        """Starts tracking a project folder: makes its ``.r3v`` folder and config.
+
+        Args:
+            root: The project folder.
+            author: The author to save versions under (default: R3V_AUTHOR or the
+                login name).
+
+        Returns:
+            The new repository.
+
+        Raises:
+            R3VError: The folder is already tracked.
+            UnknownKind: The folder doesn't look like a Live project.
+        """
         root = os.path.abspath(root)
         if os.path.exists(os.path.join(root, META_DIR)):
             raise R3VError(f"{root} is already a r3v project")
@@ -283,6 +395,7 @@ class _Base:
         return cls(d, cfg)
 
     def save_config(self) -> None:
+        """Writes the config to ``.r3v/config.json`` (atomically)."""
         write_atomic(os.path.join(self.dir, "config.json"), self.config.encode())
 
     def abs(self, rel: str) -> str:
@@ -299,11 +412,18 @@ class _Base:
     # --- rules ---
 
     def rules(self) -> Profile:
+        """The project's rules (which files to keep, and how), loaded once.
+
+        Returns:
+            The rules profile; a broken rules file leaves the default profile and
+            records the error.
+        """
         if self._profile is None:
             self._profile, self._profile_err = Profile.load(self.root)
         return self._profile
 
     def forget_profile(self) -> None:
+        """Drops the loaded rules, so the next ``rules()`` reads the rules file again."""
         self._profile = None
         self._profile_err = None
 
@@ -322,6 +442,11 @@ class _Base:
     # --- HEAD, branch ---
 
     def head(self) -> str:
+        """The version the project is on.
+
+        Returns:
+            The version's id, or "" before the first version.
+        """
         try:
             with open(os.path.join(self.dir, "HEAD")) as f:
                 return f.read().strip()
@@ -329,9 +454,15 @@ class _Base:
             return ""
 
     def set_head(self, id: str) -> None:
+        """Records the version the project is on.
+
+        Args:
+            id: The version's id.
+        """
         write_atomic(os.path.join(self.dir, "HEAD"), (id + "\n").encode())
 
     def branch_name(self) -> str:
+        """The branch the project is on (``main`` when the config names none)."""
         return self.config.branch or "main"
 
     def latest(self) -> str:
@@ -340,21 +471,41 @@ class _Base:
         return self.config.tip or self.head()
 
     def on_older_version(self) -> bool:
+        """Whether the project is on an older version of its branch (the config has a tip)."""
         return self.config.tip != ""
 
     def guard_latest(self) -> None:
+        """Stops a command that needs the latest version.
+
+        Raises:
+            OlderVersion: The project is on an older version.
+        """
         if self.on_older_version():
             raise OlderVersion()
 
     # --- version records ---
 
     def snapshot_path(self, id: str) -> str:
+        """Where a version's manifest is kept.
+
+        Args:
+            id: The version's id.
+
+        Returns:
+            The path of ``.r3v/snapshots/<id>.json``.
+        """
         return os.path.join(self.dir, "snapshots", id + ".json")
 
     def has_snapshot(self, id: str) -> bool:
+        """Whether a version's manifest is on this computer."""
         return os.path.exists(self.snapshot_path(id))
 
     def stored_versions(self) -> list[str]:
+        """The ids of every version kept on this computer.
+
+        Returns:
+            The ids, sorted (empty when there are none yet).
+        """
         try:
             names = os.listdir(os.path.join(self.dir, "snapshots"))
         except OSError:
@@ -437,9 +588,28 @@ class _Base:
     # --- trees ---
 
     def tree_path(self, h: str) -> str:
+        """Where a folder list (tree) is kept.
+
+        Args:
+            h: The tree's hash.
+
+        Returns:
+            The path under ``.r3v/trees``, split by the hash's first two characters.
+        """
         return os.path.join(self.dir, "trees", h[:2], h[2:])
 
     def tree(self, h: str):
+        """A folder list (tree) of a version, read once and then cached.
+
+        Args:
+            h: The tree's hash.
+
+        Returns:
+            Its entries.
+
+        Raises:
+            R3VError: The tree is missing from this computer.
+        """
         t = self._trees.get(h)
         if t is not None:
             return t
@@ -453,10 +623,22 @@ class _Base:
         return t
 
     def fill_files(self, m: Manifest) -> None:
+        """Fills in a manifest's file list from its trees, when it has a root tree.
+
+        Args:
+            m: A manifest read without its files.
+        """
         if m.tree:
             m.files = flatten(m.tree, self.tree)
 
     def seal_trees(self, m: Manifest) -> None:
+        """Writes a manifest's file list as trees, and records the root and totals.
+
+        Trees already on disk aren't written again.
+
+        Args:
+            m: A manifest with its files; its tree, file_count and total_size are set.
+        """
         root, trees = build_trees(m.files or [])
         for h, data in trees.items():
             p = self.tree_path(h)
@@ -467,6 +649,12 @@ class _Base:
         m.total_size = sum(f.size for f in m.files or [])
 
     def walk_trees(self, roots: list[str], fn) -> None:
+        """Visits every tree reachable from some root trees, each once.
+
+        Args:
+            roots: The root trees' hashes.
+            fn: Called with each tree's hash and entries.
+        """
         seen: set[str] = set()
         stack = list(roots)
         while stack:
@@ -504,21 +692,56 @@ class _Base:
         return ""
 
     def copy_here(self, h: str) -> str:
+        """A local file with an object's content.
+
+        Args:
+            h: The content's hash.
+
+        Returns:
+            The file's path, in the store or the project.
+
+        Raises:
+            R3VError: The content isn't on this computer.
+        """
         p = self.local_copy(h)
         if not p:
             raise R3VError(f"object {short(h)} is not on this computer")
         return p
 
     def ensure_hashes(self, hashes) -> None:
+        """Checks that every object is on this computer before a command uses them.
+
+        Args:
+            hashes: The content hashes needed (duplicates are fine).
+
+        Raises:
+            R3VError: Some are missing (the versions came from an R3V team).
+        """
         missing = [h for h in dict.fromkeys(hashes) if not self.local_copy(h)]
         if missing:
             raise R3VError(f"{len(missing)} file(s) of this version are not on this computer "
                            f"(object {short(missing[0])}): its versions came from a team; open it with R3V")
 
     def open_object(self, h: str):
+        """Opens an object's content for reading.
+
+        Args:
+            h: The content's hash.
+
+        Returns:
+            A binary file object; the caller closes it.
+        """
         return open(self.copy_here(h), "rb")
 
     def read_object(self, h: str) -> bytes:
+        """An object's whole content.
+
+        Args:
+            h: The content's hash.
+
+        Returns:
+            The bytes.
+        """
         with self.open_object(h) as f:
             return f.read()
 
@@ -531,6 +754,14 @@ class _Base:
         copy_atomic(src, dst)
 
     def store_file(self, abs: str) -> tuple[str, int]:
+        """Puts a file's content in the store.
+
+        Args:
+            abs: The file's path.
+
+        Returns:
+            Its content hash and size.
+        """
         return self.store.put_file(abs)
 
     # --- the working files ---
@@ -547,6 +778,7 @@ class _Base:
             self.only = only
 
     def load_index(self) -> Index:
+        """The project's index (file stat to content hash), from ``.r3v/index.bin``."""
         return Index.load(self.dir)
 
     def scan(self, with_ignored: bool = False) -> list[Scanned]:
@@ -636,6 +868,14 @@ class _Base:
         return out
 
     def working_files(self, ix: Index) -> list[FileEntry]:
+        """The files on disk that versions keep, with their content hashes.
+
+        Args:
+            ix: The index, so files that haven't changed aren't hashed again.
+
+        Returns:
+            One entry per file.
+        """
         return self.hash_scanned(ix, self.scan())
 
     # --- the project lock ---
@@ -664,6 +904,12 @@ class _Base:
         return release
 
     def lock_holder(self) -> dict | None:
+        """Who holds the project's lock, as they recorded it.
+
+        Returns:
+            The holder's record (program, command, pid, since), or None when there
+            is none or it can't be read.
+        """
         try:
             with open(os.path.join(self.dir, "lock-holder.json"), "rb") as f:
                 h = json.loads(f.read())
@@ -702,6 +948,12 @@ def project_name(root: str) -> str:
 
 
 def default_author() -> str:
+    """The author for a new project.
+
+    Returns:
+        R3V_AUTHOR if set, else the login name (without a Windows domain), else
+        ``unknown``.
+    """
     a = os.environ.get("R3V_AUTHOR", "")
     if a:
         return a

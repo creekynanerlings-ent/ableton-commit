@@ -19,10 +19,20 @@ XML_DECL = '<?xml version="1.0" encoding="UTF-8"?>\n'
 
 
 class XMLError(ValueError):
+    """The XML can't be parsed (malformed, or an entity this parser doesn't know)."""
     pass
 
 
 class Node:
+    """An XML element that keeps everything needed to write it back byte for byte.
+
+    Attributes:
+        tag: The element's name.
+        attrs: Its attributes as ``[name, value]`` pairs, in document order.
+        text: The text before its first child.
+        tail: The text after its end tag, before the next sibling.
+        children: Its child elements, in order.
+    """
     __slots__ = ("tag", "attrs", "text", "tail", "children")
 
     def __init__(self, tag: str, attrs: list[list[str]] | None = None, text: str = "", tail: str = "",
@@ -39,6 +49,14 @@ class Node:
     # --- attributes ---
 
     def get(self, name: str) -> str | None:
+        """An attribute's value.
+
+        Args:
+            name: The attribute's name.
+
+        Returns:
+            The value, or None when the element doesn't have it.
+        """
         for n, v in self.attrs:
             if n == name:
                 return v
@@ -50,9 +68,16 @@ class Node:
         return "" if v is None else v
 
     def has(self, name: str) -> bool:
+        """Whether the element has an attribute."""
         return self.get(name) is not None
 
     def set(self, name: str, value: str) -> None:
+        """Sets an attribute, in place when it exists, else added last.
+
+        Args:
+            name: The attribute's name.
+            value: Its value.
+        """
         for a in self.attrs:
             if a[0] == name:
                 a[1] = value
@@ -60,6 +85,7 @@ class Node:
         self.attrs.append([name, value])
 
     def del_attr(self, name: str) -> None:
+        """Removes an attribute, when the element has it."""
         for i, a in enumerate(self.attrs):
             if a[0] == name:
                 del self.attrs[i]
@@ -123,6 +149,7 @@ class Node:
         return [e for e in self._iter() if not tag or e.tag == tag]
 
     def _iter(self) -> Iterator[Node]:
+        """Yields the element and everything under it, depth first in document order, without recursion."""
         stack = [self]
         while stack:
             n = stack.pop()
@@ -132,22 +159,46 @@ class Node:
     # --- mutation ---
 
     def clone(self) -> Node:
+        """A deep copy of the element and everything under it."""
         return Node(self.tag, [list(a) for a in self.attrs], self.text, self.tail,
                     [c.clone() for c in self.children])
 
     def index_of(self, child: Node) -> int:
+        """A child's position, by identity.
+
+        Args:
+            child: The child element.
+
+        Returns:
+            Its index, or -1 when it isn't a child.
+        """
         for i, c in enumerate(self.children):
             if c is child:
                 return i
         return -1
 
     def insert(self, i: int, child: Node) -> None:
+        """Inserts a child.
+
+        Args:
+            i: Where (as for ``list.insert``).
+            child: The element to insert.
+        """
         self.children.insert(i, child)
 
     def append(self, child: Node) -> None:
+        """Adds a child after the others."""
         self.children.append(child)
 
     def remove(self, child: Node) -> bool:
+        """Removes a child, by identity.
+
+        Args:
+            child: The child element.
+
+        Returns:
+            False when it wasn't a child.
+        """
         i = self.index_of(child)
         if i < 0:
             return False
@@ -183,10 +234,21 @@ _ENTITIES = {"amp": "&", "lt": "<", "gt": ">", "apos": "'", "quot": '"'}
 
 
 def _entity(m: re.Match) -> str:
+    """The text an entity reference stands for (``&amp;``, ``&#10;``, ``&#x3c;``).
+
+    Args:
+        m: The match of the reference; group 1 is its name.
+
+    Returns:
+        The character(s).
+
+    Raises:
+        XMLError: The reference is invalid or unknown.
+    """
     e = m.group(1)
     if e[0] == "#":
         try:
-            return chr(int(e[2:], 16) if e[1] in "xX" else int(e[1:]))
+            return chr(int(e[2:], 16) if e[1] in "xX" else int(e[1:]))  # &#x3c; (hex) or &#60; (decimal)
         except (ValueError, OverflowError):
             raise XMLError(f"xmltree: invalid character entity &{e};") from None
     if e in _ENTITIES:
@@ -209,22 +271,25 @@ def _text(raw: str) -> str:
 def parse(data: bytes | str) -> Node:
     """Reads an XML document and returns its root element."""
     s = data.decode("utf-8") if isinstance(data, (bytes, bytearray, memoryview)) else data
-    if s.startswith("\ufeff"):
+    if s.startswith("\ufeff"):  # a byte order mark
         s = s[1:]
-    stack: list[Node] = []
+    stack: list[Node] = []  # the elements open at this point, innermost last
     root: Node | None = None
     pos = 0
+    # The document is read as one token after another (a tag, text, a comment, ...):
+    # a gap between tokens is text no token matches, so a syntax error.
     for m in _TOKEN.finditer(s):
         if m.start() != pos:
             raise XMLError(f"xmltree: syntax error at offset {pos}")
         pos = m.end()
         kind = m.lastgroup
+        # a start tag: lastgroup is the last of its groups that matched
         if kind == "start" or kind == "attrs" or kind == "close":
             n = Node(m.group("start"))
             attrs = m.group("attrs")
             if attrs:
                 for a in _ATTR.finditer(attrs):
-                    v = a.group(2) if a.group(2) is not None else a.group(3)
+                    v = a.group(2) if a.group(2) is not None else a.group(3)  # double- or single-quoted
                     n.attrs.append([a.group(1), _text(v)])
             if not stack:
                 if root is not None:
@@ -232,7 +297,7 @@ def parse(data: bytes | str) -> Node:
                 root = n
             else:
                 stack[-1].children.append(n)
-            if not m.group("close"):
+            if not m.group("close"):  # <tag/> closes itself
                 stack.append(n)
         elif kind == "end":
             if not stack:
@@ -245,6 +310,7 @@ def parse(data: bytes | str) -> Node:
                 continue  # whitespace outside the root element
             t = _text(m.group("text")) if kind == "text" else m.group("cdata").replace("\r\n", "\n").replace("\r", "\n")
             t = t.replace("\r\n", "\n")
+            # Text before an element's first child is its text; after a child, that child's tail.
             p = stack[-1]
             if not p.children:
                 p.text += t
@@ -266,6 +332,7 @@ _TEXT_ESC = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;"})
 
 
 def _attr_value(v: str) -> str:
+    """An attribute value escaped and quoted as Live writes it (single quotes when it has only double quotes)."""
     v = v.translate(_TEXT_ESC)
     if '"' in v and "'" not in v:
         return "'" + v + "'"
@@ -283,8 +350,14 @@ def serialize(root: Node) -> bytes:
 
 
 def _write(out: list[str], root: Node) -> None:
+    """Writes an element and everything under it as XML.
+
+    Args:
+        out: Where the pieces of text go.
+        root: The element.
+    """
     # Iterative: Live sets nest deep enough to matter for recursion.
-    stack: list[tuple[Node, bool]] = [(root, False)]
+    stack: list[tuple[Node, bool]] = [(root, False)]  # (element, True) once its children are written: its end tag is next
     while stack:
         n, closing = stack.pop()
         if closing:
@@ -293,10 +366,10 @@ def _write(out: list[str], root: Node) -> None:
         out.append("<" + n.tag)
         for name, value in n.attrs:
             out.append(" " + name + "=" + _attr_value(value))
-        if not n.children and n.text == "":
+        if not n.children and n.text == "":  # empty: <Tag ... />, as Live writes it
             out.append(" />" + n.tail.translate(_TEXT_ESC))
             continue
         out.append(">" + n.text.translate(_TEXT_ESC))
         stack.append((n, True))
-        for c in reversed(n.children):
+        for c in reversed(n.children):  # reversed, so the first child is popped first
             stack.append((c, False))

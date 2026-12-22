@@ -19,6 +19,7 @@ import psutil
 
 
 def is_live(exe: str) -> bool:
+    """Whether a process name or executable path is Ableton Live's."""
     return "ableton live" in exe.lower()
 
 
@@ -60,10 +61,22 @@ def set_name(title: str) -> str:
 
 
 class Unsupported(Exception):
+    """The window titles can't be read here (another system, or no permission)."""
     pass
 
 
 def _titles_windows(pids: list[int]) -> list[str]:  # pragma: no cover - Windows only
+    """The titles of the windows of some processes, on Windows.
+
+    Args:
+        pids: The process ids.
+
+    Returns:
+        The titles of their visible windows.
+
+    Raises:
+        Unsupported: Not on Windows.
+    """
     if sys.platform != "win32":  # (and to the type checker: the rest is Windows')
         raise Unsupported("window titles: Windows only here")
     import ctypes
@@ -92,6 +105,17 @@ _OSASCRIPT = ('tell application "System Events" to get name of every window of '
 
 
 def _titles_macos(pids: list[int]) -> list[str]:
+    """The titles of the windows of some processes, on a Mac (through System Events).
+
+    Args:
+        pids: The process ids.
+
+    Returns:
+        The titles.
+
+    Raises:
+        Unsupported: osascript failed (Live has no Accessibility permission, say).
+    """
     titles: list[str] = []
     for pid in pids:
         try:

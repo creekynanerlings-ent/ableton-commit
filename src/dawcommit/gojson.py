@@ -18,6 +18,7 @@ _HTML = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026", "\u2028": "\\u2028", "\
 
 
 def _escape_char(c: str) -> str:
+    """A character in a JSON string as Go writes it (HTML characters and controls escaped)."""
     if c in _SHORT:
         return _SHORT[c]
     if c in _HTML:
@@ -38,8 +39,17 @@ def quote(s: str) -> str:
 
 
 def _encode(v, indent: str, level: int, out: list[str]) -> None:
+    """Writes a value as Go's ``json.MarshalIndent`` does.
+
+    Args:
+        v: The value (dict, list, str, int, float, bool or None).
+        indent: One level's indent.
+        level: How deep the value is.
+        out: Where the pieces of text go.
+    """
     if v is None:
         out.append("null")
+    # True and False before int: Python's bools are ints too.
     elif v is True:
         out.append("true")
     elif v is False:
@@ -52,7 +62,7 @@ def _encode(v, indent: str, level: int, out: list[str]) -> None:
         out.append(quote(v))
     elif isinstance(v, (list, tuple)):
         if not v:
-            out.append("[]")
+            out.append("[]")  # Go writes an empty list on one line
             return
         inner = "\n" + indent * (level + 1)
         out.append("[")
@@ -67,7 +77,7 @@ def _encode(v, indent: str, level: int, out: list[str]) -> None:
         inner = "\n" + indent * (level + 1)
         out.append("{")
         for i, (k, item) in enumerate(v.items()):
-            out.append(("," if i else "") + inner + quote(k) + ": ")
+            out.append(("," if i else "") + inner + quote(k) + ": ")  # keys in the dict's order: the caller gives Go's field order
             _encode(item, indent, level + 1, out)
         out.append("\n" + indent * level + "}")
     else:
@@ -87,6 +97,7 @@ def marshal(v) -> str:
 
 
 def _compact(v) -> str:
+    """A value as Go's ``json.Marshal`` writes it: compact, no spaces."""
     if isinstance(v, dict):
         return "{" + ",".join(quote(k) + ":" + _compact(x) for k, x in v.items()) + "}"
     if isinstance(v, (list, tuple)):

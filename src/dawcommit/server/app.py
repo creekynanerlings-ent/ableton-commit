@@ -56,6 +56,15 @@ def run_cli(args: list[str]) -> tuple[int, dict]:
 
 
 def _status_of(envelope: dict) -> int:
+    """The HTTP status for a command's JSON envelope.
+
+    Args:
+        envelope: What ``dcm ... --json`` printed.
+
+    Returns:
+        200 when it went well, else the status HTTP_STATUS gives its error
+        code (500 for any other).
+    """
     if envelope.get("ok"):
         return 200
     return HTTP_STATUS.get(envelope.get("error", {}).get("code", ""), 500)
@@ -112,9 +121,27 @@ class API:
     # --- routes ---
 
     def version(self, q, b):
+        """GET /api/version: this program's version and platform.
+
+        Args:
+            q: The query string's values.
+            b: The JSON body.
+
+        Returns:
+            The HTTP status and the JSON envelope.
+        """
         return 200, {"ok": True, "result": {"version": __version__, "platform": sys.platform}}
 
     def projects(self, q, b):
+        """GET /api/projects: the projects listed in the app, with their state.
+
+        Args:
+            q: The query string's values.
+            b: The JSON body.
+
+        Returns:
+            The HTTP status and the JSON envelope.
+        """
         return 200, {"ok": True, "result": {"projects": registry.listed()}}
 
     def add_project(self, q, b):
@@ -133,6 +160,15 @@ class API:
         return 200, {"ok": True, "result": {"projects": registry.listed()}}
 
     def remove_project(self, q, b):
+        """POST /api/projects/remove: takes a project off the app's list (its versions stay).
+
+        Args:
+            q: The query string's values.
+            b: The JSON body.
+
+        Returns:
+            The HTTP status and the JSON envelope.
+        """
         registry.remove(_need(b, "path"))
         return 200, {"ok": True, "result": {"projects": registry.listed()}}
 
@@ -207,6 +243,15 @@ class API:
         return 200, {"ok": True, "result": None if job is None or job.seen else job.public()}
 
     def live_action_stop(self, q, b):
+        """POST /api/live-action/stop: stops a hand-off still waiting for Live to close the set.
+
+        Args:
+            q: The query string's values.
+            b: The JSON body.
+
+        Returns:
+            The HTTP status and the JSON envelope.
+        """
         stopped = self.handoffs.stop(_project(_need(b, "project")))
         return 200, {"ok": True, "result": {"stopped": stopped}}
 
@@ -236,6 +281,17 @@ class API:
             return 404, _error("error", str(e))
 
     def backup_job(self, q, b):
+        """GET /api/backup/job: the project's backup copy, while it runs or until its result is seen.
+
+        With ``seen`` in the query, marks a finished job's result as shown.
+
+        Args:
+            q: The query string's values.
+            b: The JSON body.
+
+        Returns:
+            The HTTP status and the JSON envelope.
+        """
         project = _project(q.get("project", ""))
         if q.get("seen"):
             self.backups.seen(project)
@@ -243,6 +299,15 @@ class API:
         return 200, {"ok": True, "result": None if job is None or job.seen else job.public()}
 
     def backup_stop(self, q, b):
+        """POST /api/backup/stop: stops the project's backup copy and removes what it had made.
+
+        Args:
+            q: The query string's values.
+            b: The JSON body.
+
+        Returns:
+            The HTTP status and the JSON envelope.
+        """
         return 200, {"ok": True, "result": {"stopped": self.backups.stop(_project(_need(b, "project")))}}
 
     # --- helpers ---
@@ -264,6 +329,18 @@ class API:
         return route
 
     def _commit(self, q, b):
+        """The ``dcm commit`` arguments for POST /api/commit.
+
+        Args:
+            q: The query string's values (unused).
+            b: The JSON body: message, optional details and paths.
+
+        Returns:
+            The command's arguments.
+
+        Raises:
+            BadRequest: The message is empty.
+        """
         msgs = [m for m in (b.get("message", ""), b.get("details", "")) if str(m).strip()]
         if not msgs:
             raise BadRequest("a message is required")
@@ -273,6 +350,15 @@ class API:
         return args + [str(p) for p in b.get("paths", [])]
 
     def _merge(self, q, b):
+        """The ``dcm merge`` arguments for POST /api/merge.
+
+        Args:
+            q: The query string's values (unused).
+            b: The JSON body: branch, optional message, strategy, resolve, force.
+
+        Returns:
+            The command's arguments.
+        """
         args = ["merge", _need(b, "branch")]
         if b.get("message"):
             args += ["-m", str(b["message"])]
@@ -280,6 +366,15 @@ class API:
 
 
     def _undo(self, q, b):
+        """The ``dcm undo`` arguments for POST /api/undo.
+
+        Args:
+            q: The query string's values (unused).
+            b: The JSON body: ref, optional message, strategy, resolve, force.
+
+        Returns:
+            The command's arguments.
+        """
         args = ["undo", _need(b, "ref")]
         if b.get("message"):
             args += ["-m", str(b["message"])]
@@ -287,10 +382,21 @@ class API:
 
 
 class BadRequest(Exception):
+    """A request the API can't take (a missing field, a body that isn't JSON); answered as a usage error."""
     pass
 
 
 def _error(code: str, message: str, hint: str = "") -> dict:
+    """An error envelope, shaped like the CLI's ``--json`` errors.
+
+    Args:
+        code: The error code.
+        message: What went wrong, for people.
+        hint: What to do about it, if anything.
+
+    Returns:
+        The envelope.
+    """
     e = {"code": code, "message": message, "exit": 2 if code == "usage" else 1}
     if hint:
         e["hint"] = hint
@@ -298,6 +404,18 @@ def _error(code: str, message: str, hint: str = "") -> dict:
 
 
 def _need(d: dict, k: str) -> str:
+    """A required field of a query or body.
+
+    Args:
+        d: The query's values or the body.
+        k: The field's name.
+
+    Returns:
+        The value, as a string.
+
+    Raises:
+        BadRequest: The field is missing or empty.
+    """
     v = d.get(k)
     if v is None or str(v) == "":
         raise BadRequest(f"{k} is missing")
@@ -305,6 +423,14 @@ def _need(d: dict, k: str) -> str:
 
 
 def _names(b: dict) -> list[str]:
+    """The ``dcm branch`` name and ``--from`` arguments from a body.
+
+    Args:
+        b: The JSON body: optional name and from.
+
+    Returns:
+        The arguments (empty when neither is given).
+    """
     out = [str(b["name"])] if b.get("name") else []
     if b.get("from"):
         out += ["--from", str(b["from"])]
@@ -312,10 +438,19 @@ def _names(b: dict) -> list[str]:
 
 
 def _force(b: dict) -> list[str]:
+    """``--force`` when the body asks for it, else nothing."""
     return ["--force"] if b.get("force") else []
 
 
 def _resolutions(b: dict) -> list[str]:
+    """The ``--strategy`` and ``--resolve`` arguments from a body.
+
+    Args:
+        b: The JSON body: optional strategy, and resolve (conflict key to choice).
+
+    Returns:
+        The arguments.
+    """
     out = []
     if b.get("strategy"):
         out += ["--strategy", str(b["strategy"])]
@@ -335,10 +470,12 @@ def _project(path: str) -> str:
 
 
 def _open_url(url: str) -> None:  # pragma: no cover - opens a window
+    """Opens a URL in the default browser."""
     webbrowser.open(url)
 
 
 def _open_with_system(path: str) -> None:  # pragma: no cover - opens a window
+    """Opens a file or folder with the program the system uses for it (Live for a .als)."""
     opening.open_path(path)
 
 
@@ -360,6 +497,16 @@ class EngineServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
+    """Answers one HTTP request: the API's JSON routes, else the built page.
+
+    Only requests to this computer's own address are taken, and posts only as
+    JSON from the app's own page.
+
+    Attributes:
+        api: The routes.
+        port: The port the server listens on (for the Host and Origin checks).
+        server: The server, whose last_request it updates.
+    """
     api: API
     port: int
     server: EngineServer
@@ -367,25 +514,35 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 30  # a client that stops sending doesn't hold a connection open
 
     def log_message(self, fmt, *args) -> None:  # quiet: one line per error only
+        """Logs nothing (the base class logs every request)."""
         pass
 
     def _host_ok(self) -> bool:
+        """Whether the Host header names this computer's own address and port (no DNS rebinding)."""
         host = (self.headers.get("Host") or "").lower()
         return host in (f"127.0.0.1:{self.port}", f"localhost:{self.port}")
 
     def _origin_ok(self) -> bool:
+        """Whether a post comes from the app's own page (or from no page at all)."""
         origin = self.headers.get("Origin")
         if origin is None:
             return True  # not from a page (curl, the device's patcher)
         return origin.lower() in (f"http://127.0.0.1:{self.port}", f"http://localhost:{self.port}")
 
     def do_GET(self) -> None:
+        """Handles a GET request."""
         self._handle("GET")
 
     def do_POST(self) -> None:
+        """Handles a POST request."""
         self._handle("POST")
 
     def _handle(self, method: str) -> None:
+        """Checks a request, routes it, and sends the answer.
+
+        Args:
+            method: ``GET`` or ``POST``.
+        """
         self.server.last_request = time.monotonic()  # (for --idle-exit)
         if not self._host_ok():
             return self._send(HTTPStatus.FORBIDDEN, _error("forbidden", "only this computer's own address"))
@@ -411,6 +568,14 @@ class Handler(BaseHTTPRequestHandler):
         self._send(status, out)
 
     def _body(self) -> dict:
+        """The request's JSON body.
+
+        Returns:
+            The body (``{}`` when there is none).
+
+        Raises:
+            BadRequest: It's too big, isn't JSON, or isn't a JSON object.
+        """
         n = int(self.headers.get("Content-Length") or 0)
         if n > MAX_BODY:
             raise BadRequest("request too big")
@@ -424,6 +589,12 @@ class Handler(BaseHTTPRequestHandler):
         return b
 
     def _send(self, status: int, obj: dict) -> None:
+        """Sends a JSON answer, not cached.
+
+        Args:
+            status: The HTTP status.
+            obj: The JSON to send.
+        """
         data = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(int(status))
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -433,6 +604,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _static(self, path: str) -> None:
+        """Sends a file of the built page; unknown paths get ``index.html``.
+
+        Args:
+            path: The URL's path.
+        """
         root = os.path.realpath(web_root())
         rel = path.lstrip("/") or "index.html"
         target = os.path.realpath(os.path.join(root, *rel.split("/")))
@@ -477,6 +653,16 @@ def make_server(port: int = 8765, idle_exit: float = 0) -> EngineServer:
 
 
 def _stop_when_idle(server: EngineServer, idle: float, busy: Callable[[], bool] = lambda: False) -> None:
+    """Shuts the server down once no request has come for a while (for ``--idle-exit``).
+
+    Runs until then, so call it in a thread.
+
+    Args:
+        server: The server to watch and stop.
+        idle: Seconds without a request before it stops.
+        busy: True while work is running (a backup, a hand-off), which counts
+            as being used.
+    """
     step = min(1.0, idle / 4)
     while True:
         time.sleep(step)
@@ -488,6 +674,13 @@ def _stop_when_idle(server: EngineServer, idle: float, busy: Callable[[], bool] 
 
 
 def serve(port: int = 8765, open_browser: bool = False, idle_exit: float = 0) -> None:  # pragma: no cover
+    """Runs the app's server (``dcm serve``) until Ctrl+C, or until idle.
+
+    Args:
+        port: The port to listen on, on 127.0.0.1 (0: any free one).
+        open_browser: Open the page in the browser once it's up.
+        idle_exit: Stop after this many seconds without a request (0: never).
+    """
     server = make_server(port, idle_exit)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"DAW Commit at {url}  (Ctrl+C to stop)", flush=True)

@@ -49,9 +49,9 @@ def _cut_scalar(b: bytes) -> int:
     n = min(n, MAX)
     h = 0
     for i in range(MIN, n):
-        h = ((h << 1) + GEAR[b[i]]) & 0xFFFFFFFFFFFFFFFF
+        h = ((h << 1) + GEAR[b[i]]) & 0xFFFFFFFFFFFFFFFF  # a uint64, wrapping as in Go
         m = MASK_HARD if i < AVG else MASK_EASY
-        if h & m == 0:
+        if h & m == 0:  # the low bits all 0: cut here
             return i + 1
     return n
 
@@ -63,14 +63,19 @@ def cut(b) -> int:
     if n <= MIN:
         return n
     n = min(n, MAX)
-    arr = np.frombuffer(b, dtype=np.uint8, count=n)
+    arr = np.frombuffer(b, dtype=np.uint8, count=n)  # the bytes as an array, without a copy
     start = MIN
     while start < n:
         end = min(start + _WINDOW, n)
+        # Each position's hash depends on the 22 bytes up to it, so the window's
+        # bytes start 21 early (but never before MIN, where the Go loop starts at 0).
         base = max(MIN, start - (_BITS - 1))
-        g = _gear[arr[base:end]]
+        g = _gear[arr[base:end]]  # each byte's gear value
         off = start - base
         width = end - start
+        # h[p] is the sum, for k from 0 to 21, of the gear value of the byte k back,
+        # shifted left k bits: the bits the masks test, as the loop has them (uint64
+        # sums wrap, and only carry upward, so the low bits stay exact).
         h = np.zeros(width, dtype=np.uint64)
         for k in range(_BITS):
             lo = max(0, k - off)  # positions whose byte k back is before MIN add nothing
@@ -78,8 +83,8 @@ def cut(b) -> int:
                 break
             h[lo:] += g[off + lo - k : off + width - k] << np.uint64(k)
         pos = np.arange(start, end)
-        masks = np.where(pos < AVG, MASK_HARD, MASK_EASY).astype(np.uint64)
-        hits = np.flatnonzero((h & masks) == 0)
+        masks = np.where(pos < AVG, MASK_HARD, MASK_EASY).astype(np.uint64)  # harder to cut before AVG, easier after
+        hits = np.flatnonzero((h & masks) == 0)  # positions where the loop would cut; the first one wins
         if hits.size:
             return start + int(hits[0]) + 1
         start = end
@@ -92,7 +97,7 @@ def cut_stream(r: BinaryIO, fn: Callable[[memoryview], None]) -> None:
     buf = bytearray()
     eof = False
     while True:
-        while not eof and len(buf) < MAX:
+        while not eof and len(buf) < MAX:  # keep MAX bytes at hand (or the rest of the file)
             data = r.read(MAX - len(buf))
             if not data:
                 eof = True
@@ -125,6 +130,7 @@ class List:
     pieces: list[Piece] = field(default_factory=list)
 
     def size(self) -> int:
+        """The file's size: the sum of its pieces' sizes."""
         return sum(p.size for p in self.pieces)
 
     def hashes(self) -> list[str]:

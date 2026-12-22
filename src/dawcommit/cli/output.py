@@ -47,6 +47,14 @@ EXITS = {"usage": EXIT_USAGE, "merge_conflict": EXIT_CONFLICT, "set_open_in_live
 
 
 class CLIError(Exception):
+    """An error as the CLI reports it: a code, a message, a hint and an exit status.
+
+    Attributes:
+        code: The error code (``usage``, ``merge_conflict``, ...).
+        exit: The exit status for the code.
+        hint: What to do about it ("" when nothing to say).
+        fields: More fields for the JSON error (conflicts, holder, ...).
+    """
     def __init__(self, code: str, message: str, hint: str = "", **fields) -> None:
         super().__init__(message)
         self.code = code
@@ -56,6 +64,14 @@ class CLIError(Exception):
 
 
 def usage(message: str) -> CLIError:
+    """A usage error.
+
+    Args:
+        message: What's wrong with the command line.
+
+    Returns:
+        The error, to raise.
+    """
     return CLIError("usage", message)
 
 
@@ -92,6 +108,13 @@ class Out:
         self.extra: dict = {}  # added to every result (recovered, unfinished, busy)
 
     def result(self, command: str, v: dict, text) -> None:
+        """Reports a command's result: one JSON object, or text.
+
+        Args:
+            command: The command's name.
+            v: The result, for ``--json`` (with ``extra`` added).
+            text: Called to print the result as text instead.
+        """
         if self.json:
             v = {**v, **self.extra}
             self._print({"schema": SCHEMA, "ok": True, "command": command, "result": v})
@@ -99,6 +122,15 @@ class Out:
             text()
 
     def fail(self, command: str, err: BaseException) -> int:
+        """Reports an error: as a JSON object with ``--json``, else on stderr.
+
+        Args:
+            command: The command's name.
+            err: The error; ``classify`` gives it its code.
+
+        Returns:
+            The exit status for it.
+        """
         ce = classify(err)
         if self.json:
             e: dict[str, Any] = {"code": ce.code, "message": str(ce)}
@@ -117,6 +149,7 @@ class Out:
         return ce.exit
 
     def text(self, msg: str = "") -> None:
+        """Prints a line of text output."""
         print(msg, file=self.stdout)
 
     def lines(self, msgs: list[str], empty: str = "") -> None:
@@ -127,6 +160,7 @@ class Out:
             self.text(empty)
 
     def _print(self, v) -> None:
+        """Prints a JSON value as R3V indents it."""
         self.stdout.write(gojson.marshal_indent(_plain(v)) + "\n")
         self.stdout.flush()
 
@@ -148,6 +182,15 @@ def _plain(v):
 
 
 def version_json(m: Manifest) -> dict:
+    """A version as JSON, with R3V's fields in R3V's order.
+
+    Args:
+        m: The version's manifest.
+
+    Returns:
+        Its id, time, author, message and parents, and the branch, actor and
+        totals when it has them.
+    """
     out: dict[str, Any] = {"id": m.id, "time": m.time, "author": m.author}
     if m.author_id:
         out["author_id"] = m.author_id
@@ -161,6 +204,15 @@ def version_json(m: Manifest) -> dict:
 
 
 def change_json(c) -> dict:
+    """A change as JSON.
+
+    Args:
+        c: The change.
+
+    Returns:
+        Its path and status, where it moved from, and for a Live Set what
+        changed in it, line by line.
+    """
     out = {"path": c.path, "status": c.status}
     if c.from_:
         out["from"] = c.from_
@@ -177,6 +229,15 @@ def change_json(c) -> dict:
 
 
 def conflict_json(c) -> dict:
+    """A merge conflict as JSON.
+
+    Args:
+        c: The conflict.
+
+    Returns:
+        Its key, file, unit and description; a text file's hunk, or a setting's
+        value on each side, when it has them.
+    """
     out = {"key": c.key, "file": c.file, "unit": c.unit, "description": c.description,
            "can_keep_both": c.can_keep_both}
     if c.hunk:
@@ -187,6 +248,14 @@ def conflict_json(c) -> dict:
 
 
 def parked_json(p: dict) -> dict:
+    """Parked changes as JSON.
+
+    Args:
+        p: The parked set's record.
+
+    Returns:
+        Its branch (and version), base, files, bytes and since.
+    """
     out = {"branch": p["branch"]}
     if p.get("at"):
         out["at"] = p["at"]

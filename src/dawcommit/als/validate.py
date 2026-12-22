@@ -37,13 +37,28 @@ def repr_strings(xs: list[str]) -> str:
 
 
 def repr_ints(xs: list[int]) -> str:
+    """A list of ints as Python's repr writes it (as R3V's messages show them)."""
     return "[" + ", ".join(str(x) for x in xs) + "]"
 
 
 def validate(s: LiveSet) -> list[str]:
+    """Checks that Live can load a set: the problems a merge could leave behind.
+
+    Args:
+        s: The set.
+
+    Returns:
+        The problems found, for people (empty when there are none): duplicate
+        pointee or track ids, NextPointeeId not past every pointee id, dangling
+        automation references, return tracks not last, tracks outside their
+        group, clip slots or sends that don't match the scenes or return
+        tracks, and groups or routing targets that don't exist.
+    """
     issues: list[str] = []
     add = issues.append
 
+    # Pointees (what automation and modulation point at) need unique ids, and
+    # NextPointeeId must be past them all: Live gives new pointees that id.
     counts: dict[int, int] = {}
     max_id = -1
     for e in s.pointee_elements():
@@ -56,6 +71,7 @@ def validate(s: LiveSet) -> list[str]:
     if max_id >= 0 and s.next_pointee_id() <= max_id:
         add(f"NextPointeeId {s.next_pointee_id()} <= max pointee id {max_id}")
 
+    # Automation refers to a pointee inside its own unit (a track, the main track).
     for unit in units(s):
         local = local_pointee_ids(unit)
         for ref in unit.iter("PointeeId"):
@@ -80,11 +96,11 @@ def validate(s: LiveSet) -> list[str]:
             break
 
     # Group members must directly follow their group track (nested groups inside).
-    open_: list[str] = []
+    open_: list[str] = []  # the groups open at this point, innermost last
     for t in tracks:
         if t.kind == "ReturnTrack":
             break
-        while open_ and open_[-1] != t.group_id:
+        while open_ and open_[-1] != t.group_id:  # close groups this track isn't in
             open_.pop()
         if t.group_id != "-1" and (not open_ or open_[-1] != t.group_id):
             add(f"track {t.id}: not placed inside its group {t.group_id}")
@@ -104,6 +120,7 @@ def validate(s: LiveSet) -> list[str]:
             gs = t.elem.child("Slots")
             if gs is not None and len(gs.children) != scenes:
                 add(f"group {t.id}: {len(gs.children)} slots, {scenes} scenes")
+        # every track has one send per return track
         n = len(t.elem.find_all("DeviceChain/Mixer/Sends/TrackSendHolder"))
         if n != n_returns:
             add(f"track {t.id}: {n} sends, {n_returns} return tracks")

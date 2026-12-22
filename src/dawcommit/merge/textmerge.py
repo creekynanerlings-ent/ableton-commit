@@ -29,6 +29,7 @@ class Side:
     text: str
 
     def to_json(self) -> dict:
+        """The side as JSON, as the app reads it."""
         return {"start": self.start, "count": self.count, "text": self.text}
 
 
@@ -93,10 +94,12 @@ def merge(base: bytes, ours: bytes, theirs: bytes) -> tuple[bytes | None, bool]:
 
 
 def _decode(b: bytes) -> str:
+    """Bytes as text (bytes that aren't UTF-8 kept as surrogates)."""
     return b.decode("utf-8", "surrogateescape")
 
 
 def _encode(s: str) -> bytes:
+    """Text back as bytes (surrogates back as the bytes they stood for)."""
     return s.encode("utf-8", "surrogateescape")
 
 
@@ -106,10 +109,10 @@ def hunks(base: bytes, ours: bytes, theirs: bytes) -> Result:
     side added somewhere else (a function both wrote, in two places) is a
     hunk too: merged, it would be there twice."""
     b, o, t = _lines(base), _lines(ours), _lines(theirs)
-    mo, mt = _match(b, o), _match(b, t)
+    mo, mt = _match(b, o), _match(b, t)  # for each base line, where it is in ours and in theirs (-1: gone)
     res = Result(eol=_newline(ours, theirs, base))
     chunks: list[tuple[int, int, int, list[str], list[str], list[str], bool]] = []  # (i, j, k, bc, oc, tc, same)
-    i = j = k = 0
+    i = j = k = 0  # where we are in base, ours and theirs
     while i < len(b) or j < len(o) or k < len(t):
         # The same base line on both sides, where both are now: unchanged.
         if i < len(b) and mo[i] == j and mt[i] == k:
@@ -135,12 +138,14 @@ def hunks(base: bytes, ours: bytes, theirs: bytes) -> Result:
         elif oc == bc and tc != bc:
             theirs_added.append(_added(tc))
 
+    # Whether a side's addition (of MIN_TWICE lines or more) is in, or holds, one
+    # the other side made elsewhere.
     def twice(mine: str, others: list[str]) -> bool:
         if mine.count("\n") < MIN_TWICE:
             return False
         return any(mine in x or (x.count("\n") >= MIN_TWICE and x in mine) for x in others)
 
-    clean: list[str] = []
+    clean: list[str] = []  # merged text since the last hunk
 
     def flush() -> None:
         if clean:
@@ -150,9 +155,9 @@ def hunks(base: bytes, ours: bytes, theirs: bytes) -> Result:
     for ci, cj, ck, bc, oc, tc, same in chunks:
         if same:
             clean.append(bc[0])
-        elif oc == bc and not twice(_added(tc), ours_added):
+        elif oc == bc and not twice(_added(tc), ours_added):  # only theirs changed it
             clean.append("".join(tc))
-        elif oc == tc or (tc == bc and not twice(_added(oc), theirs_added)):
+        elif oc == tc or (tc == bc and not twice(_added(oc), theirs_added)):  # both made the same change, or only ours changed it
             clean.append("".join(oc))
         else:
             flush()
@@ -168,6 +173,15 @@ def _added(ls: list[str]) -> str:
 
 
 def _side(ls: list[str], at: int) -> Side:
+    """One side of a conflict hunk.
+
+    Args:
+        ls: Its lines.
+        at: Where they start (0-based).
+
+    Returns:
+        The side: its first line (1-based), how many lines, and their text.
+    """
     n = len(ls)
     if n > 0 and ls[-1] == "":  # (what follows a file's last newline)
         n -= 1

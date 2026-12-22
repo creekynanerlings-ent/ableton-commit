@@ -14,6 +14,12 @@ FILE = "projects.json"
 
 
 def config_dir() -> str:
+    """The folder for the app's settings: DCM_CONFIG_DIR, else the system's place.
+
+    Returns:
+        ``%APPDATA%/DAW Commit`` on Windows, ``~/Library/Application Support/DAW
+        Commit`` on a Mac, ``$XDG_CONFIG_HOME/daw-commit`` elsewhere.
+    """
     d = os.environ.get("DCM_CONFIG_DIR")
     if d:
         return d
@@ -25,10 +31,12 @@ def config_dir() -> str:
 
 
 def _path() -> str:
+    """The path of the list of projects."""
     return os.path.join(config_dir(), FILE)
 
 
 def listed_paths() -> list[str]:
+    """The project folders on the app's list ([] when there's no list or it can't be read)."""
     try:
         with open(_path(), "rb") as f:
             data = json.loads(f.read())
@@ -53,11 +61,13 @@ def listed() -> list[dict]:
 
 
 def _save(paths: list[str]) -> None:
+    """Writes the list of project folders (atomically)."""
     os.makedirs(config_dir(), exist_ok=True)
     write_atomic(_path(), (json.dumps({"projects": paths}, indent=2, ensure_ascii=False) + "\n").encode())
 
 
 def add(path: str) -> None:
+    """Adds a project folder to the app's list (once)."""
     path = os.path.abspath(path)
     paths = listed_paths()
     if path not in paths:
@@ -65,5 +75,6 @@ def add(path: str) -> None:
 
 
 def remove(path: str) -> None:
+    """Takes a project folder off the app's list."""
     path = os.path.abspath(path)
     _save([p for p in listed_paths() if p != path])

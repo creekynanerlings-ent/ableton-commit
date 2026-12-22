@@ -20,15 +20,29 @@ _BUF = 1 << 20
 
 
 class ObjectNotFound(FileNotFoundError):
+    """The store has no object with that hash."""
     pass
 
 
 class Store:
+    """A content-addressed store in a folder.
+
+    Attributes:
+        dir: The folder (``.r3v/objects``).
+    """
     def __init__(self, dir: str) -> None:
         self.dir = dir
 
     @classmethod
     def open(cls, dir: str) -> Store:
+        """A store in a folder, making its ``tmp`` folder if needed.
+
+        Args:
+            dir: The folder.
+
+        Returns:
+            The store.
+        """
         os.makedirs(os.path.join(dir, "tmp"), exist_ok=True)
         return cls(dir)
 
@@ -37,6 +51,7 @@ class Store:
         return os.path.join(self.dir, hash[:2], hash[2:])
 
     def has(self, hash: str) -> bool:
+        """Whether the store has an object (False for a string that isn't a hash)."""
         return valid_hash(hash) and os.path.exists(self.path(hash))
 
     def put(self, r: BinaryIO) -> tuple[str, int]:
@@ -69,6 +84,14 @@ class Store:
                 pass
 
     def put_bytes(self, data: bytes) -> str:
+        """Puts bytes in the store.
+
+        Args:
+            data: The content.
+
+        Returns:
+            Its hash.
+        """
         import io
 
         return self.put(io.BytesIO(data))[0]
@@ -88,6 +111,14 @@ class Store:
             raise ObjectNotFound(f"store: object {hash[:12]} not found") from None
 
     def read(self, hash: str) -> bytes:
+        """An object's content.
+
+        Args:
+            hash: Its hash.
+
+        Returns:
+            The bytes.
+        """
         with self.open_object(hash) as f:
             return f.read()
 
@@ -184,6 +215,20 @@ def remove(path: str) -> None:
 
 
 def _retry(path: str, op) -> None:
+    """Runs a file operation, retrying while another program holds the file.
+
+    A read-only file is made writable and tried again at once; other errors are
+    retried with a growing wait for up to RETRY_FOR seconds (Windows: an
+    antivirus or the indexer may have the file open).
+
+    Args:
+        path: The file the operation acts on.
+        op: The operation.
+
+    Raises:
+        FileNotFoundError: The file isn't there.
+        OSError: It still fails after RETRY_FOR seconds.
+    """
     wait = 0.02
     deadline = time.monotonic() + RETRY_FOR
     while True:

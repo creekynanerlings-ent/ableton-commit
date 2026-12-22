@@ -36,11 +36,19 @@ class NewerFormatError(Exception):
 
 @dataclass(frozen=True)
 class FileEntry:
+    """One file of a version.
+
+    Attributes:
+        path: Its path in the project, slash-separated.
+        hash: The SHA-256 of its content (hex).
+        size: Its size in bytes.
+    """
     path: str
     hash: str
     size: int
 
     def to_json(self) -> dict:
+        """The entry as JSON, as R3V writes it."""
         return {"path": self.path, "hash": self.hash, "size": self.size}
 
 
@@ -56,9 +64,11 @@ class Actor:
     session: str = ""
 
     def empty(self) -> bool:
+        """Whether every field is empty (the version was made by its member)."""
         return not (self.kind or self.tool or self.model or self.session)
 
     def to_json(self) -> dict:
+        """The actor as JSON, its empty fields left out."""
         return {k: v for k, v in (("kind", self.kind), ("tool", self.tool), ("model", self.model),
                                   ("session", self.session)) if v}
 
@@ -106,6 +116,7 @@ class Manifest:
         return data
 
     def file_map(self) -> dict[str, FileEntry]:
+        """The version's files by path."""
         return {f.path: f for f in self.files or []}
 
     def objects(self) -> list[str]:
@@ -137,10 +148,19 @@ def _record(m: Manifest, actor: Actor | dict | None) -> dict:
 
 
 def _encode_record(r: dict) -> bytes:
+    """A record as R3V writes it: indented JSON and a newline."""
     return (gojson.marshal_indent(r) + "\n").encode()
 
 
 def id_of(data: bytes) -> str:
+    """A version's id: the SHA-256 of its record's bytes.
+
+    Args:
+        data: The encoded record.
+
+    Returns:
+        The hash, in hex.
+    """
     return hashlib.sha256(data).hexdigest()
 
 
@@ -172,10 +192,20 @@ def message(*parts: str) -> str:
 
 
 class _Bad(Exception):
+    """A field of the wrong type, while decoding a record with Go's rules."""
     pass
 
 
 def _field(obj: dict, name: str):
+    """A field of a JSON object, matched as Go does: exactly, else ignoring case.
+
+    Args:
+        obj: The object.
+        name: The field's name, lowercase.
+
+    Returns:
+        Whether it's there, and its value.
+    """
     if name in obj:
         return True, obj[name]
     for k, v in obj.items():
@@ -185,6 +215,11 @@ def _field(obj: dict, name: str):
 
 
 def _int(v) -> int:
+    """A JSON integer field (null is 0).
+
+    Raises:
+        _Bad: It isn't an integer.
+    """
     if v is None:
         return 0
     if isinstance(v, bool) or not isinstance(v, int):
@@ -193,6 +228,11 @@ def _int(v) -> int:
 
 
 def _str(v) -> str:
+    """A JSON string field (null is "").
+
+    Raises:
+        _Bad: It isn't a string.
+    """
     if v is None:
         return ""
     if not isinstance(v, str):
@@ -201,6 +241,11 @@ def _str(v) -> str:
 
 
 def _strs(v) -> list[str] | None:
+    """A JSON list of strings (null stays None).
+
+    Raises:
+        _Bad: It isn't a list of strings.
+    """
     if v is None:
         return None
     if not isinstance(v, list):
@@ -209,6 +254,11 @@ def _strs(v) -> list[str] | None:
 
 
 def _entries(v) -> list[FileEntry] | None:
+    """A JSON list of file entries (null stays None, a null entry is an empty one).
+
+    Raises:
+        _Bad: It isn't a list of entry objects.
+    """
     if v is None:
         return None
     if not isinstance(v, list):
@@ -260,6 +310,11 @@ def _decode(data: bytes) -> tuple[Manifest, dict | None]:
 
 
 def _reject_float(s: str):
+    """Refuses a number with a fraction or exponent, where an integer belongs.
+
+    Raises:
+        _Bad: Always.
+    """
     raise _Bad()
 
 
@@ -297,6 +352,7 @@ _HEX64 = re.compile(r"[0-9a-fA-F]{64}")
 
 
 def valid_hash(h: str) -> bool:
+    """Whether a string is a SHA-256 in lowercase hex (64 characters)."""
     return bool(_HEX64.fullmatch(h))
 
 

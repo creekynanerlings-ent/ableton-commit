@@ -13,6 +13,15 @@ from .session import Session, guard_live, merge_options
 
 
 def _branch_list(r: Repo) -> list[dict]:
+    """The project's branches as JSON, by name.
+
+    Args:
+        r: The repository.
+
+    Returns:
+        One object per branch: name, head, whether it's current, and its
+        latest version when that's on this computer.
+    """
     out = []
     for name, head in sorted(r.branch_heads().items()):
         b = {"key": name, "name": name, "head": head, "current": name == r.branch_name()}
@@ -23,6 +32,15 @@ def _branch_list(r: Repo) -> list[dict]:
 
 
 def cmd_branch(args, out: o.Out) -> int:
+    """``dcm branch``: lists, starts, archives, unarchives or deletes branches.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     op, names = args.op, args.name
     if op in ("list", "archived"):
         with Session(args, out, False, "branch") as r:
@@ -67,6 +85,16 @@ def cmd_branch(args, out: o.Out) -> int:
 
 
 def _move_json(r: Repo, sw: dict) -> dict:
+    """The JSON result of a switch or goto.
+
+    Args:
+        r: The repository, after the move.
+        sw: What the move returned: the version it went to, sets relinked, and
+            the changes parked, restored or still waiting.
+
+    Returns:
+        The result.
+    """
     res = {"branch": r.branch_name(), "to": sw["to"], "older": r.on_older_version(), "relinked": sw["relinked"]}
     park = sw.get("park") or {}
     for k in ("parked", "restored", "waiting"):
@@ -78,6 +106,12 @@ def _move_json(r: Repo, sw: dict) -> dict:
 
 
 def _move_text(out: o.Out, res: dict) -> None:
+    """Prints the result of a switch or goto as text.
+
+    Args:
+        out: Where it goes.
+        res: The result, from ``_move_json``.
+    """
     out.text(f"on {res['branch']}, version {short(res['to'])}")
     if res.get("parked"):
         out.text(f"  parked your changes ({res['parked']['files']} file(s)): they come back when you return")
@@ -90,6 +124,15 @@ def _move_text(out: o.Out, res: dict) -> None:
 
 
 def cmd_switch(args, out: o.Out) -> int:
+    """``dcm switch``: moves the project to another branch, parking unsaved changes.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     name = " ".join(args.name)
     with Session(args, out, True, "switch") as r:
         guard_live(r, args.force, "switching rewrites the project's files")
@@ -100,6 +143,15 @@ def cmd_switch(args, out: o.Out) -> int:
 
 
 def cmd_goto(args, out: o.Out) -> int:
+    """``dcm goto``: puts the project as a version was, parking unsaved changes.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     with Session(args, out, True, "goto") as r:
         guard_live(r, args.force, "going to another version rewrites the project's files")
         m, notes, park = r.goto(args.ref, args.force)
@@ -109,6 +161,15 @@ def cmd_goto(args, out: o.Out) -> int:
 
 
 def cmd_merge(args, out: o.Out) -> int:
+    """``dcm merge``: merges another branch into this one (or with ``--preview``, says what it would do).
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     name = " ".join(args.name)
     message = mf.message(*args.message)
     opts = merge_options(args)
@@ -149,6 +210,15 @@ def cmd_merge(args, out: o.Out) -> int:
 
 
 def cmd_undo(args, out: o.Out) -> int:
+    """``dcm undo``: saves a new version that takes back what one version changed (or previews it).
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     message = mf.message(*args.message)
     opts = merge_options(args)
     if args.preview:
@@ -185,6 +255,14 @@ def cmd_undo(args, out: o.Out) -> int:
 
 
 def _wip(v: dict) -> dict:
+    """Marks a version's JSON as work in progress when its message looks like one.
+
+    Args:
+        v: The version's JSON; changed in place.
+
+    Returns:
+        The same object.
+    """
     from ..project.branches import looks_wip
 
     if looks_wip(v["message"]):
@@ -193,6 +271,15 @@ def _wip(v: dict) -> dict:
 
 
 def _place(arg: str, r: Repo) -> tuple[str, str]:
+    """Where parked changes are, from ``BRANCH[@VERSION]``.
+
+    Args:
+        arg: The place as typed; an empty branch means the current one.
+        r: The repository, to resolve the version.
+
+    Returns:
+        The branch and the version's id ("" for the branch's latest).
+    """
     branch, _, at = arg.partition("@")
     if at:
         at = r.resolve(at)
@@ -200,6 +287,15 @@ def _place(arg: str, r: Repo) -> tuple[str, str]:
 
 
 def cmd_parked(args, out: o.Out) -> int:
+    """``dcm parked``: lists parked changes, or brings back or discards those of one place.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     if args.op == "list":
         with Session(args, out, False, "parked") as r:
             ps = [o.parked_json(p) for p in r.parked_sets()]
@@ -224,6 +320,15 @@ def cmd_parked(args, out: o.Out) -> int:
 
 
 def cmd_discard(args, out: o.Out) -> int:
+    """``dcm discard``: throws away the changes (or those under the paths named), or previews it.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     with Session(args, out, not args.preview, "discard") as r:
         changes = r.status(read_only=args.preview)
         if args.paths:
