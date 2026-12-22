@@ -114,7 +114,8 @@ class SetDiff:
         return set_weight(self)
 
 
-def _db(gain: str) -> str:
+def db_text(gain: str) -> str:
+    """A gain (Live's linear volume) as people read it: "-6.0 dB"."""
     g = parse_float(gain)[0]
     if g > 0:
         return f"{20 * math.log10(g):+.1f} dB"
@@ -130,7 +131,7 @@ def _mixer_details(a: Track, b: Track) -> list[str]:
     ma, mb = a.elem.find("DeviceChain/Mixer"), b.elem.find("DeviceChain/Mixer")
     va, vb = _val(ma, "Volume/Manual"), _val(mb, "Volume/Manual")
     if va != vb:
-        out.append(f"mixer volume: {_db(va)} -> {_db(vb)}")
+        out.append(f"mixer volume: {db_text(va)} -> {db_text(vb)}")
     for label, path in (("pan", "Pan/Manual"), ("track on", "Speaker/Manual"), ("solo", "SoloSink")):
         va, vb = _val(ma, path), _val(mb, path)
         if va != vb:
@@ -157,7 +158,7 @@ def _val(n: Node | None, path: str) -> str:
 
 def opcodes(a: list[str], b: list[str]) -> list[tuple[str, int, int, int, int]]:
     """difflib's opcodes, no junk (as R3V's Go port of it)."""
-    return difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    return [op for op in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()]
 
 
 def _device_details(a: Track, b: Track) -> list[str]:

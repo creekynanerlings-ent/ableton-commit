@@ -70,12 +70,21 @@ class Node:
     def find(self, path: str) -> Node | None:
         """The first element matching a slash-separated path of child tags
         relative to self, or None."""
-        cur: Node | None = self
+        cur = self
         for tag in path.split("/"):
-            cur = cur.child(tag)
-            if cur is None:
+            nxt = cur.child(tag)
+            if nxt is None:
                 return None
+            cur = nxt
         return cur
+
+    def need(self, path: str) -> Node:
+        """The element at path (as find), which a Live Set always has: a
+        ValueError naming it when it is missing (the set is damaged)."""
+        e = self.find(path)
+        if e is None:
+            raise ValueError(f"<{self.tag}> has no {path}")
+        return e
 
     def find_all(self, path: str) -> list[Node]:
         """All elements matching a slash-separated path relative to self."""

@@ -21,7 +21,10 @@ export function ago(time: string, now: Date = new Date()): string {
   if (s < 45) return 'just now'
   if (s < 3600) return `${Math.round(s / 60)} min ago`
   if (s < 86400) return `${Math.round(s / 3600)} h ago`
-  if (s < 2 * 86400) return 'yesterday'
+  // By the calendar here, not by 24 h periods: two days ago at 5 PM is not
+  // "yesterday" at 10 AM.
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  if (Math.round((day(now) - day(t)) / 86400000) === 1) return 'yesterday'
   return t.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
 }
 

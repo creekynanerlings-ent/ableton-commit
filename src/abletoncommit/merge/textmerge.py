@@ -108,7 +108,7 @@ def hunks(base: bytes, ours: bytes, theirs: bytes) -> Result:
     b, o, t = _lines(base), _lines(ours), _lines(theirs)
     mo, mt = _match(b, o), _match(b, t)
     res = Result(eol=_newline(ours, theirs, base))
-    chunks = []  # (i, j, k, bc, oc, tc, same)
+    chunks: list[tuple[int, int, int, list[str], list[str], list[str], bool]] = []  # (i, j, k, bc, oc, tc, same)
     i = j = k = 0
     while i < len(b) or j < len(o) or k < len(t):
         # The same base line on both sides, where both are now: unchanged.

@@ -40,7 +40,8 @@ NOISE_ATTRS = frozenset({"SelectedToolPanel", "SelectedTransformationName", "Sel
 FILE_LOCATION = frozenset({"Path", "RelativePath", "RelativePathType"})
 
 
-def _keep_id(tag: str) -> bool:
+def keeps_id(tag: str) -> bool:
+    """Whether an element's Id attribute is identity (a track's), not noise."""
     # Only track ids carry identity we care about; every other Id is a
     # positional index, a serialization counter, or a pointee id.
     return tag in TRACK_TAGS
@@ -58,7 +59,7 @@ def _feed(root: Node, parts: list[str], skip: frozenset[str]) -> None:
             continue
         parts.append("<" + e.tag)
         for k in sorted(a[0] for a in e.attrs):
-            if k in NOISE_ATTRS or (k == "Id" and not _keep_id(e.tag)):
+            if k in NOISE_ATTRS or (k == "Id" and not keeps_id(e.tag)):
                 continue
             parts.append(" " + k + "=" + e.attr(k))
         parts.append(">")

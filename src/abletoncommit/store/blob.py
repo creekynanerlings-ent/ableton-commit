@@ -18,7 +18,7 @@ import io
 import os
 import tempfile
 from dataclasses import dataclass
-from typing import BinaryIO
+from typing import Any, BinaryIO, cast
 
 import zstandard
 
@@ -181,7 +181,7 @@ def new_reader(r: BinaryIO) -> BinaryIO:
 def open_blob(r: BinaryIO) -> tuple[BinaryIO, bool]:
     """Reads a blob from storage: the file's own contents, or (is_list) the
     text of a chunk list."""
-    br = io.BufferedReader(r, 64 << 10) if not hasattr(r, "peek") else r
+    br = r if hasattr(r, "peek") else io.BufferedReader(cast(Any, r), 64 << 10)  # (r: any binary stream)
     head = br.peek(len(MAGIC) + 1)[: len(MAGIC) + 1]
     if len(head) < len(MAGIC) + 1 or head[: len(MAGIC)] != MAGIC:
         return br, False

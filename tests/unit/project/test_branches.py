@@ -9,7 +9,8 @@ import pytest
 
 from abletoncommit.als.als import LiveSet
 from abletoncommit.project import MergeConflict, MergeOptions, NoBranch, ParkedHere, R3VError, Repo, TouchedChanges
-from abletoncommit.project.branches import check_branch_name, closest_name, theirs_name
+from abletoncommit.project.branches import check_branch_name, closest_name
+from abletoncommit.project.merging import theirs_name
 
 from ...conftest import LIVE, assert_clean, read, tree_files, write
 

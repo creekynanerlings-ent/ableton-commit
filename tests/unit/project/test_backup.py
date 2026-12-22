@@ -104,3 +104,39 @@ def test_collect_twice_gets_a_second_folder(two):
     assert second != first and second.endswith(" 2 Project")
     r.export(v1.id, second)
     assert os.path.exists(os.path.join(second, "Song.als"))
+
+
+def test_collect_names_two_samples_with_one_name_apart(repo, tmp_path):
+    """Two different kick.wav: one kept with the version, one only on this
+    computer. Both are copied in, the second as "kick 2.wav", each set
+    reference pointing at its own, relative to the copied project."""
+    import gzip
+
+    from abletoncommit.store.manifest import FileEntry
+
+    a, b = tmp_path / "A" / "kick.wav", tmp_path / "B" / "kick.wav"
+    for p, data in ((a, b"RIFF-a"), (b, b"RIFF-b")):
+        p.parent.mkdir(parents=True)
+        p.write_bytes(data)
+    h, n = repo.store_file(str(a))
+    external = {str(a).replace(os.sep, "/"): FileEntry(str(a).replace(os.sep, "/"), h, n)}
+    out = tmp_path / "copy"
+    out.mkdir()
+
+    def ref(p):
+        return (f'<SampleRef><FileRef><RelativePathType Value="1" /><RelativePath Value="" />'
+                f'<Path Value="{str(p).replace(os.sep, "/")}" /></FileRef></SampleRef>')
+
+    song = out / "Song.als"
+    song.write_bytes(gzip.compress(f'<Ableton><LiveSet>{ref(a)}{ref(b)}{ref(a)}</LiveSet></Ableton>'.encode()))
+    os.remove(a)  # (kept with the version: comes from the store)
+    sizes = []
+    repo._relink_export(str(song), str(out), external, {}, sizes.append)
+    imp = out / "Samples" / "Imported"
+    assert (imp / "kick.wav").read_bytes() == b"RIFF-a" and (imp / "kick 2.wav").read_bytes() == b"RIFF-b"
+    refs = LiveSet.load(str(song)).sample_refs()
+    o = str(out).replace(os.sep, "/")
+    assert [r.path for r in refs] == [f"{o}/Samples/Imported/kick.wav", f"{o}/Samples/Imported/kick 2.wav",
+                                      f"{o}/Samples/Imported/kick.wav"]  # (the same sample: copied once)
+    assert {r.relative_path_type for r in refs} == {"3"} and refs[1].relative_path == "Samples/Imported/kick 2.wav"
+    assert sizes == [6, 6]

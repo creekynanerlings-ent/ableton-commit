@@ -417,3 +417,23 @@ def test_show_file_history_check_and_keep(client, proj):
     status, r = client.post("/api/keep", {"project": proj, "message": "back to old"})
     assert status == 200 and r["result"]["saved"]["message"] == "back to old"
     assert client.post("/api/keep", {"project": proj})[0] == 400
+
+
+def test_a_page_gone_before_its_answer_is_not_logged(capsys):
+    """BrokenPipe/ConnectionReset (the plugin's window closed mid-answer) are
+    quiet; other errors still go to the log."""
+    srv = appmod.make_server(0)
+    try:
+        for e in (BrokenPipeError(32, "Broken pipe"), ConnectionResetError(54, "reset")):
+            try:
+                raise e
+            except OSError:
+                srv.handle_error(None, ("127.0.0.1", 1))
+        assert capsys.readouterr().err == ""
+        try:
+            raise ValueError("a real bug")
+        except ValueError:
+            srv.handle_error(None, ("127.0.0.1", 1))
+        assert "ValueError: a real bug" in capsys.readouterr().err
+    finally:
+        srv.server_close()

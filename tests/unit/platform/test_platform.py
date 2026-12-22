@@ -61,12 +61,12 @@ def _project(tmp_path):
 
 
 def test_open_set_not_running(tmp_path, monkeypatch):
-    monkeypatch.setattr(livecheck, "_live_pids", lambda: [])
+    monkeypatch.setattr(livecheck, "live_pids", lambda: [])
     assert livecheck.open_set(_project(tmp_path)) == ""
 
 
 def test_open_set_from_titles(tmp_path, monkeypatch):
-    monkeypatch.setattr(livecheck, "_live_pids", lambda: [42])
+    monkeypatch.setattr(livecheck, "live_pids", lambda: [42])
     monkeypatch.setattr(livecheck, "window_titles", lambda pids: ["song* - Ableton Live 12 Suite", "Browser"])
     assert livecheck.open_set(_project(tmp_path)) == "Song.als"
     monkeypatch.setattr(livecheck, "window_titles", lambda pids: ["Elsewhere - Ableton Live 12 Suite"])
@@ -76,7 +76,7 @@ def test_open_set_from_titles(tmp_path, monkeypatch):
 def test_open_set_macos_titles(tmp_path, monkeypatch):
     """Live 12 on macOS: the window is titled with the set's name alone, and
     a plug-in's window is another window of Live."""
-    monkeypatch.setattr(livecheck, "_live_pids", lambda: [42])
+    monkeypatch.setattr(livecheck, "live_pids", lambda: [42])
     monkeypatch.setattr(livecheck, "window_titles", lambda pids: ["Ableton Commit/Main", "Song*"])
     assert livecheck.open_set(_project(tmp_path)) == "Song.als"
     monkeypatch.setattr(livecheck, "window_titles", lambda pids: ["Ableton Commit/Main", "Elsewhere"])
@@ -86,7 +86,7 @@ def test_open_set_macos_titles(tmp_path, monkeypatch):
 def test_open_set_unknown_when_titles_cant_be_read(tmp_path, monkeypatch):
     """Live runs, its windows can't be read (macOS without Accessibility):
     "?", better to ask once too often."""
-    monkeypatch.setattr(livecheck, "_live_pids", lambda: [42])
+    monkeypatch.setattr(livecheck, "live_pids", lambda: [42])
 
     def no(pids):
         raise livecheck.Unsupported()

@@ -342,3 +342,28 @@ def test_number_written_differently_is_no_change():
     assert r.conflicts == [], r.report()
     got = r.merged.track_by_id()[V2_BOUNCE].elem
     assert (got.find(VOLUME).attr("Value"), got.find(PAN).attr("Value")) == ("0.1", "-0.5")
+
+
+@pytest.mark.parametrize("missing_in", ["ours", "theirs"])
+def test_taking_a_section_one_side_lacks_keeps_it_as_it_was(missing_in):
+    """Theirs' locators are taken, but one side's set has no <Locators> (a set
+    from another Live): that part stays as it was, and the log says so, where
+    R3V would stop."""
+    base = fixture("SampleAbletonProject_v2.als")
+    ours, theirs = base.clone(), base.clone()
+    side = ours if missing_in == "ours" else theirs
+    if missing_in == "ours":
+        base = base.clone()
+        base.live_set().remove(base.live_set().need("Locators"))  # (so only theirs changed it)
+    side.live_set().remove(side.live_set().need("Locators"))
+    r = merge(base, ours, theirs, "theirs", None)
+    who = "yours" if missing_in == "ours" else "theirs"
+    assert f"locators: {who} has no Locators, kept as it was" in r.log, r.report()
+    assert (r.merged.live_set().find("Locators") is None) == (missing_in == "ours")
+
+
+def test_need_names_what_a_damaged_set_lacks():
+    s = fixture("SampleAbletonProject_v2.als")
+    s.live_set().remove(s.live_set().need("Tracks"))
+    with pytest.raises(ValueError, match="<LiveSet> has no Tracks"):
+        s.tracks()

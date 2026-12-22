@@ -5,7 +5,7 @@
 #include "public.sdk/source/main/pluginfactory.h"
 
 #ifndef ACM_VERSION
-#define ACM_VERSION "0.1.0"
+#error "ACM_VERSION comes from CMake (src/abletoncommit/__init__.py)"
 #endif
 
 using namespace Steinberg;

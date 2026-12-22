@@ -21,9 +21,9 @@ import math
 from dataclasses import dataclass
 from typing import Callable
 
-from ..als.fingerprint import NOISE_ATTRS, NOISE_ELEMENTS, _keep_id, fingerprint
+from ..als.fingerprint import NOISE_ATTRS, NOISE_ELEMENTS, fingerprint, keeps_id
 from ..als.xmltree import Node
-from ..diff.diff import _db
+from ..diff.diff import db_text
 from ..goconv import trim_space
 
 # Steps of a path that say nothing to a musician.
@@ -149,7 +149,7 @@ def _shown(value: str | None, path: list[str], attr: str) -> str:
         return "removed"
     leafs = [p.split(" ", 1)[0] for p in path]
     if attr == "Value" and "Mixer" in leafs and ("Volume" in leafs or "Send" in leafs):
-        return _db(value)
+        return db_text(value)
     if attr == "Value" and "Mixer" in leafs and "Pan" in leafs:
         try:
             f = float(value)
@@ -245,7 +245,7 @@ class DeepMerger:
     def _attrs(self, b: Node, o: Node, t: Node, out: Node, path: list[str], key: list[str]) -> None:
         names = list(dict.fromkeys([a[0] for a in o.attrs] + [a[0] for a in t.attrs]))
         for k in names:
-            if k in NOISE_ATTRS or (k == "Id" and not _keep_id(o.tag)):
+            if k in NOISE_ATTRS or (k == "Id" and not keeps_id(o.tag)):
                 continue
             vb, vo, vt = b.get(k), o.get(k), t.get(k)
             if _same(vo, vt) or _same(vt, vb):

@@ -142,6 +142,6 @@ def test_refusals(repo):
 
 
 def _db(v):
-    from abletoncommit.diff.diff import _db as db
+    from abletoncommit.diff.diff import db_text as db
 
     return db(v)

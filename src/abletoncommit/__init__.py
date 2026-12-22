@@ -1,5 +1,7 @@
 """Ableton Commit: version control for Ableton Live projects (a Python port of R3V)."""
 
+# The version: written only here. pyproject.toml, the plug-in (CMake) and
+# both installers read it from this line.
 __version__ = "0.1.0"
 
 # The R3V release whose formats and .r3v.yaml this port reads and writes: a

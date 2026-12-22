@@ -17,7 +17,8 @@
       Live may now ask <q>Save changes to “{set}” before closing?</q> Choose <b>{label}</b>.
     {/if}
   </p>
-  <div class="live" aria-hidden="true">
+  <div class="live" aria-hidden="true" title="Live's buttons, for reference: the choice is made in Live">
+    <span class="in-live">In Live:</span>
     <span class="btn" class:pick={advice.pick === 'dont'}>Don’t Save</span>
     <span class="gap"></span>
     <span class="btn">Cancel</span>
@@ -52,6 +53,16 @@
     gap: 6px;
     align-items: center;
     margin: 0 0 8px;
+    padding: 6px 8px;
+    border: 1px dashed var(--line);
+    border-radius: var(--r);
+    cursor: default;
+    user-select: none;
+  }
+
+  .in-live {
+    font-size: 12px;
+    color: var(--muted);
   }
 
   .gap {
@@ -59,6 +70,7 @@
   }
 
   .btn {
+    pointer-events: none;
     font-size: 12px;
     padding: 2px 12px;
     border-radius: 999px;

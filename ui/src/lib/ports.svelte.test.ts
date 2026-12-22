@@ -5,6 +5,7 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ChangeList from './ChangeList.svelte'
 import HistoryView from './HistoryView.svelte'
+import MergeDialog from './MergeDialog.svelte'
 import OlderVersionNotice from './OlderVersionNotice.svelte'
 import ProjectCheck from './ProjectCheck.svelte'
 import { api } from './api'
@@ -112,5 +113,28 @@ describe('Project check', () => {
     expect(screen.getByText(/from 1 Live pack: Core Library/)).toBeTruthy()
     await fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(closed).toHaveBeenCalled()
+  })
+})
+
+describe('Found testing in Live', () => {
+  it('leaves out sample rows with nothing in them', async () => {
+    app.project = '/Music/Song Project'
+    vi.spyOn(api, 'check').mockResolvedValue({
+      files: 3, bytes: 729_000, ignored: 0, ignored_bytes: 0, sets: [],
+      samples: { in_project: 1, pack_refs: 0, packs: [], missing: [], external: [] },
+    })
+    render(ProjectCheck, { onclose: () => {} })
+    expect(await screen.findByText(/in the project folder/)).toBeTruthy()
+    expect(screen.queryByText(/outside it/)).toBeNull()
+    expect(screen.queryByText(/Live pack/)).toBeNull()
+  })
+
+  it('offers only Close when the branch has nothing to merge', async () => {
+    app.project = '/Music/Song Project'
+    vi.spyOn(api, 'mergePreview').mockResolvedValue({ action: 'up-to-date', versions: [], changes: [], conflicts: [] } as never)
+    render(MergeDialog, { branch: 'faster idea', onclose: () => {} })
+    expect(await screen.findByText(/has nothing you don't have/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull()
   })
 })

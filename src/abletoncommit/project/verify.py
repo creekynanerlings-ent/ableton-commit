@@ -45,8 +45,8 @@ def verify(r) -> dict:
             continue
         for f in m.files or []:
             needed.setdefault(f.hash, f.path)
-        for e in m.external or []:
-            needed.setdefault(e.hash, e.path)
+        for x in m.external or []:
+            needed.setdefault(x.hash, x.path)
     stored = r.store.list()
     local_bytes = 0
     for h in stored:

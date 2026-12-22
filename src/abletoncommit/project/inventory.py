@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 
-from ..als.als import LiveSet, PluginRef, creator_of
+from ..als.als import UNREADABLE, LiveSet, PluginRef, creator_of
 from . import Repo
 from .checkout import EXTERNAL_DIR
 from .repo import is_set
@@ -71,7 +71,7 @@ def inventory(r: Repo) -> Inventory:
         si = SetInventory(path=f.rel, creator=creator_of(r.abs(f.rel)))
         try:
             ls = LiveSet.load(r.abs(f.rel))
-        except Exception as e:  # (a set Live can't have written: reported, not fatal)
+        except UNREADABLE as e:  # (a set Live can't have written: reported, not fatal)
             si.error = str(e) or type(e).__name__
             inv.sets.append(si)
             continue

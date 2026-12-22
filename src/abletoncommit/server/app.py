@@ -351,9 +351,24 @@ def _open_with_system(path: str) -> None:  # pragma: no cover - opens a window
 # --- HTTP ---
 
 
+class EngineServer(ThreadingHTTPServer):
+    """The engine's HTTP server, which notes when it was last asked
+    something (for --idle-exit)."""
+
+    last_request: float = 0.0
+
+    def handle_error(self, request, client_address) -> None:
+        """A page that went before its answer came (the plugin's window
+        closed, Live closing a set) isn't an error to log; anything else is."""
+        if isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
+            return
+        super().handle_error(request, client_address)
+
+
 class Handler(BaseHTTPRequestHandler):
     api: API
     port: int
+    server: EngineServer
     server_version = "AbletonCommit/" + __version__
     timeout = 30  # a client that stops sending doesn't hold a connection open
 
@@ -447,14 +462,19 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def make_server(port: int = 8765, idle_exit: float = 0) -> ThreadingHTTPServer:
+def make_server(port: int = 8765, idle_exit: float = 0) -> EngineServer:
     """The server on 127.0.0.1:port (0: any free port). idle_exit: stop after
     that many seconds without a request (the plugin starts the engine; its
     page asks every few seconds while open, so the engine goes once nothing
     shows it)."""
     api = API(port)
-    handler = type("BoundHandler", (Handler,), {"api": api, "port": port})
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+
+    class BoundHandler(Handler):
+        pass
+
+    BoundHandler.api, BoundHandler.port = api, port
+    handler = BoundHandler
+    server = EngineServer(("127.0.0.1", port), handler)
     handler.port = api.port = server.server_address[1]  # (port 0: the one picked)
     server.last_request = time.monotonic()
     if idle_exit > 0:
@@ -462,7 +482,7 @@ def make_server(port: int = 8765, idle_exit: float = 0) -> ThreadingHTTPServer:
     return server
 
 
-def _stop_when_idle(server: ThreadingHTTPServer, idle: float, busy: Callable[[], bool] = lambda: False) -> None:
+def _stop_when_idle(server: EngineServer, idle: float, busy: Callable[[], bool] = lambda: False) -> None:
     step = min(1.0, idle / 4)
     while True:
         time.sleep(step)

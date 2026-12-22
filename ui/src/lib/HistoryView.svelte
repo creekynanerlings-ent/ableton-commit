@@ -284,6 +284,8 @@
   }
 
   .tag {
+    display: inline-block;
+    white-space: nowrap;
     margin-left: 6px;
     padding: 0 6px;
     border-radius: 8px;

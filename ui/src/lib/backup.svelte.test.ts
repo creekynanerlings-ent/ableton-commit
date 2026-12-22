@@ -51,7 +51,7 @@ describe('BackupDialog', () => {
   it('says how much collecting copies, and warns when it is a lot', async () => {
     setup()
     render(BackupDialog, { ref: 'idea', id: v.id, message: v.message, branch: 'idea', onclose: () => {} })
-    expect(await screen.findByText('Copies 94 samples · about 3.7 GB')).toBeTruthy()
+    expect((await screen.findByText(/^Copies the project/)).textContent?.replace(/\s+/g, ' ')).toBe("Copies the project's 1 file and 94 samples from outside it · about 3.7 GB")
     expect(screen.queryByText(/a lot to copy/)).toBeNull()
     await fireEvent.click(screen.getByText('Save and collect all'))
     expect(screen.getByText(/a lot to copy/)).toBeTruthy()

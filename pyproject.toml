@@ -1,6 +1,6 @@
 [project]
 name = "abletoncommit"
-version = "0.1.0"
+dynamic = ["version"]  # (from src/abletoncommit/__init__.py: the one place it is written)
 description = "Version control for Ableton Live projects: a Python port of R3V"
 readme = "README.md"
 license = "Apache-2.0"
@@ -23,11 +23,15 @@ dev = [
     "hypothesis>=6",
     "pyinstaller",
     "ruff>=0.17.8",
+    "mypy>=2.5.0",
 ]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/abletoncommit/__init__.py"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -50,3 +54,19 @@ extend-exclude = ["upstream", "build", "ui"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B"]
 ignore = ["E741"]  # (l for a line, as R3V's Go names it)
+
+[tool.mypy]
+python_version = "3.11"
+files = ["src/abletoncommit"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+
+# Repo is put together from mixins (project/__init__.py) that call each
+# other's methods; each mixin method says its self is the whole Repo, so
+# those calls are checked. mypy files that under "misc" (self's type is a
+# subclass, not a parent, of the mixin): only that category is off here.
+[[tool.mypy.overrides]]
+module = ["abletoncommit.project.branches", "abletoncommit.project.checkout", "abletoncommit.project.commit",
+          "abletoncommit.project.log", "abletoncommit.project.merging", "abletoncommit.project.parking",
+          "abletoncommit.project.status", "abletoncommit.project.undo"]
+disable_error_code = ["misc"]

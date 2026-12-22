@@ -1,13 +1,15 @@
 ; Ableton Commit's installer for Windows (Inno Setup 6): the plug-in, with
 ; its engine inside, into the common VST3 folder where Live finds it.
 ;
-;   iscc installer\windows\acm.iss            -> dist\Ableton Commit Setup.exe
+;   iscc /DAppVersion=X.Y.Z installer\windows\acm.iss   -> dist\Ableton Commit Setup.exe
+;
+; AppVersion: __version__ in src/abletoncommit/__init__.py (CI passes it).
 ;
 ; Unsigned for now: Windows SmartScreen asks "Run anyway" for a downloaded copy.
 
 #define AppName "Ableton Commit"
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #error Pass the version: iscc /DAppVersion=... (from src/abletoncommit/__init__.py)
 #endif
 #ifndef PluginDir
   #define PluginDir "..\..\build\plugin\VST3\Release\Ableton Commit.vst3"

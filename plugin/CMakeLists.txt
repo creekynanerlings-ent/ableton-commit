@@ -14,7 +14,15 @@ if(NOT DEFINED ENV{MACOSX_DEPLOYMENT_TARGET})
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "macOS deployment target")
 endif()
 
-project(AbletonCommitPlugin VERSION 0.1.0 LANGUAGES C CXX)
+# The version, from the one place it is written (src/abletoncommit/__init__.py).
+file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/../src/abletoncommit/__init__.py" _acm_version_line
+     REGEX "^__version__ = \"[0-9.]+\"")
+string(REGEX REPLACE "^__version__ = \"([0-9.]+)\".*" "\\1" ACM_VERSION_FROM_PY "${_acm_version_line}")
+if(NOT ACM_VERSION_FROM_PY)
+    message(FATAL_ERROR "no __version__ in src/abletoncommit/__init__.py")
+endif()
+
+project(AbletonCommitPlugin VERSION ${ACM_VERSION_FROM_PY} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

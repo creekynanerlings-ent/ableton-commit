@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 from ..als.als import LiveSet
 from ..als.xmltree import Node
@@ -18,8 +18,39 @@ from ..store.store import remove as store_remove
 from .index import Index
 from .repo import META_DIR, Change, Dirty, FilesInUse, R3VError, is_set, short
 
+if TYPE_CHECKING:  # (each mixin's self: the Repo they make up, __init__.py)
+    from . import Repo
+
 # Where "just save" backups go, in the project (left out of versions).
 BACKUP_DIR = "vc-backups"
+
+
+def relink_set(path: str, fix: Callable[[Node], tuple[bool, str]]) -> tuple[bool, list[str]]:
+    """Runs fix on each sample reference of the set at path, and saves the
+    set if one changed: whether it did, and fix's notes. Only SampleRefs:
+    FileRefs elsewhere (preset or device sources) record paths on the
+    content author's computer, and stay as they are."""
+    s = LiveSet.load(path)
+    changed, notes = False, []
+    for sr in s.root.iter("SampleRef"):
+        fr = sr.child("FileRef")
+        if fr is None:
+            continue
+        c, note = fix(fr)
+        changed = c or changed
+        if note:
+            notes.append(note)
+    if changed:
+        s.save(path)
+    return changed, notes
+
+
+def _set_value(n: Node | None, v: str) -> bool:
+    """Sets a Value attribute: whether it changed (False when n is absent)."""
+    if n is None or n.attr("Value") == v:
+        return False
+    n.set("Value", v)
+    return True
 
 
 def _safe(name: str) -> str:
@@ -36,7 +67,7 @@ _LEFTOVER = re.compile(r"^\.r3v-[^/\\]+$")
 
 
 class CheckoutMixin:
-    def checkout(self, ref: str, force: bool) -> tuple[Manifest, list[str]]:
+    def checkout(self: Repo, ref: str, force: bool) -> tuple[Manifest, list[str]]:
         """Makes the working files match version ref, relinking samples for
         this computer. Unless force, refuses to overwrite changes not
         committed."""
@@ -48,7 +79,7 @@ class CheckoutMixin:
                 raise Dirty(f"{len(changes)} file(s); commit them or use --force")
         return m, self.put_files(m, id, id)
 
-    def put_files(self, m: Manifest, head: str, switching: str) -> list[str]:
+    def put_files(self: Repo, m: Manifest, head: str, switching: str) -> list[str]:
         """Makes the working files those of m, relinking samples, then puts the
         project on version head. switching is what unfinished_switch tells
         until it's done: the version m is, or "work <id>"."""
@@ -115,7 +146,7 @@ class CheckoutMixin:
             pass
         return notes
 
-    def profile_of(self, m: Manifest):
+    def profile_of(self: Repo, m: Manifest):
         """The rules of version m (its .r3v.yaml), for what stays on disk."""
         from .rules import FILE_NAME, Profile, ProfileError
 
@@ -127,7 +158,7 @@ class CheckoutMixin:
         except (ProfileError, R3VError, OSError):
             return self.rules()
 
-    def move_file(self, frm: str, to: str) -> bool:
+    def move_file(self: Repo, frm: str, to: str) -> bool:
         dst = self.abs(to)
         if os.path.exists(dst) and os.path.normcase(self.abs(frm)) != os.path.normcase(dst):
             return False  # something is there already
@@ -139,7 +170,7 @@ class CheckoutMixin:
         self.remove_empty_folders(frm)
         return True
 
-    def remove_empty_folders(self, path: str) -> None:
+    def remove_empty_folders(self: Repo, path: str) -> None:
         """Removes the folders a removed file leaves empty, up to the
         project's."""
         d = os.path.dirname(self.abs(path))
@@ -152,7 +183,7 @@ class CheckoutMixin:
 
     # --- switches that stopped half-way ---
 
-    def unfinished_switch(self) -> str:
+    def unfinished_switch(self: Repo) -> str:
         """The version a checkout was putting in place when it stopped (""
         when none)."""
         p = os.path.join(self.dir, SWITCHING_FILE)
@@ -173,7 +204,7 @@ class CheckoutMixin:
             return ""
         return id
 
-    def recover_switch(self) -> list[str]:
+    def recover_switch(self: Repo) -> list[str]:
         """Puts the files back as the version the project is on, after a
         switch that stopped half-way."""
         id = self.unfinished_switch()
@@ -193,7 +224,7 @@ class CheckoutMixin:
         self.arrived()
         return notes
 
-    def changed_since_switch(self) -> list[str]:
+    def changed_since_switch(self: Repo) -> list[str]:
         """Files that changed after a switch stopped half-way: neither as the
         switch found them, nor as it was putting them, nor kept by R3V."""
         id = self.unfinished_switch()
@@ -208,7 +239,7 @@ class CheckoutMixin:
         return [f.path for f in working if f.hash and f.hash not in known.get(f.path, set())
                 and not self.store.has(f.hash)]
 
-    def remove_leftovers(self) -> None:
+    def remove_leftovers(self: Repo) -> None:
         for d, dirs, files in os.walk(self.root):
             if META_DIR in dirs:
                 dirs.remove(META_DIR)
@@ -221,7 +252,7 @@ class CheckoutMixin:
 
     # --- relinking samples ---
 
-    def relink(self, m: Manifest, ix: Index) -> list[str]:
+    def relink(self: Repo, m: Manifest, ix: Index) -> list[str]:
         """Rewrites sample paths in the checked-out sets so they resolve on
         this computer. A rewritten set keeps mapping to its version's object
         through the index."""
@@ -231,30 +262,19 @@ class CheckoutMixin:
             if not is_set(f.path):
                 continue
             abs = self.abs(f.path)
-            s = LiveSet.load(abs)
-            changed = False
-            # Only sample references: FileRefs elsewhere (preset or device
-            # sources) record paths on the content author's computer.
-            for sr in s.root.iter("SampleRef"):
-                fr = sr.child("FileRef")
-                if fr is None:
-                    continue
-                updated, note = self.relink_ref(fr, external)
-                changed = changed or updated
-                if note:
-                    notes.append(f"{f.path}: {note}")
+            changed, said = relink_set(abs, lambda fr: self.relink_ref(fr, external))
+            notes += [f"{f.path}: {n}" for n in said]
             if changed:
-                s.save(abs)
                 ix.record(abs, f.path, f.hash, f.size)
         return notes
 
-    def relink_ref(self, fr: Node, external: dict[str, FileEntry]) -> tuple[bool, str]:
+    def relink_ref(self: Repo, fr: Node, external: dict[str, FileEntry]) -> tuple[bool, str]:
         path_node = fr.child("Path")
         if path_node is None or fr.val("LivePackName", ""):
             return False, ""
         orig = path_node.attr("Value")
         rel = fr.val("RelativePath", "")
-        e = self.external_by_cache_path(orig, external) or self.external_by_cache_path("/" + rel, external)
+        e = self.kept_copy_of(orig, rel, external)
         cached = e is not None
         if not cached and fr.val("RelativePathType", "") == "3" and rel:
             # Project-relative: the absolute path points at this computer's
@@ -282,28 +302,30 @@ class CheckoutMixin:
             return False, ""
         return True, f"{orig} -> {target.replace(os.sep, '/')}"
 
-    def point_at(self, fr: Node, abs: str) -> bool:
-        """Sets a FileRef's absolute path and its project-relative one."""
-        changed = False
-
-        def set_(n: Node | None, v: str) -> None:
-            nonlocal changed
-            if n is not None and n.attr("Value") != v:
-                n.set("Value", v)
-                changed = True
-
-        set_(fr.child("Path"), abs.replace(os.sep, "/"))
+    def point_at(self: Repo, fr: Node, abs: str, root: str = "", project_relative: bool = False) -> bool:
+        """Sets a FileRef's absolute path and its path relative to root (this
+        project's by default). project_relative also marks it as relative to
+        the project, as Live's Collect All and Save does. Whether it changed."""
+        changed = _set_value(fr.child("Path"), abs.replace(os.sep, "/"))
         try:
-            set_(fr.child("RelativePath"), os.path.relpath(abs, self.root).replace(os.sep, "/"))
+            rel = os.path.relpath(abs, root or self.root).replace(os.sep, "/")
+            changed = _set_value(fr.child("RelativePath"), rel) or changed
         except ValueError:  # another drive
             pass
+        if project_relative:
+            changed = _set_value(fr.child("RelativePathType"), "3") or changed
         return changed
 
-    def external_cache_path(self, e: FileEntry) -> str:
+    def kept_copy_of(self: Repo, orig: str, rel: str, external: dict[str, FileEntry]) -> FileEntry | None:
+        """The sample kept with the versions that a reference already points
+        at (its copy in .r3v/external, by the full or the relative path)."""
+        return self.external_by_cache_path(orig, external) or self.external_by_cache_path("/" + rel, external)
+
+    def external_cache_path(self: Repo, e: FileEntry) -> str:
         """Where an external sample is put here: .r3v/external/<hash>/<name>."""
         return os.path.join(self.dir, EXTERNAL_DIR, e.hash, e.path.rsplit("/", 1)[-1])
 
-    def external_by_cache_path(self, p: str, external: dict[str, FileEntry]) -> FileEntry | None:
+    def external_by_cache_path(self: Repo, p: str, external: dict[str, FileEntry]) -> FileEntry | None:
         h = self.cache_hash(p)
         if not h:
             return None
@@ -311,7 +333,7 @@ class CheckoutMixin:
 
     # --- goto, export ---
 
-    def goto(self, ref: str, discard: bool) -> tuple[Manifest, list[str], dict | None]:
+    def goto(self: Repo, ref: str, discard: bool) -> tuple[Manifest, list[str], dict | None]:
         """Puts the project folder in the state of a version ("latest" for the
         newest). Newer versions are kept: tip remembers where the branch is.
         Uncommitted changes are parked (unless discard: then they go)."""
@@ -331,7 +353,7 @@ class CheckoutMixin:
         self.arrived()
         return m, notes, park
 
-    def resolve_version_or_branch(self, ref: str) -> tuple[str, str]:
+    def resolve_version_or_branch(self: Repo, ref: str) -> tuple[str, str]:
         """A version id and the branch to name it by, from a branch's name
         (its latest version) or a version ref."""
         heads = self.branch_heads()
@@ -341,7 +363,7 @@ class CheckoutMixin:
         id = self.resolve(ref)
         return id, self.load(id).branch or self.branch_name()
 
-    def backup_sets(self, ref: str) -> tuple[Manifest, list[str]]:
+    def backup_sets(self: Repo, ref: str) -> tuple[Manifest, list[str]]:
         """Writes a version's sets, just the .als files, into the project's
         vc-backups folder (left out of versions) as
         "Song (main, 3f9c2a1b44, 2026-12-21).als", with their samples
@@ -363,24 +385,17 @@ class CheckoutMixin:
                 n += 1
                 target = os.path.join(folder, f"{name} {n}.als")
             self.export_object(f.hash, target)
-            s = LiveSet.load(target)
-            changed = False
-            for sr in s.root.iter("SampleRef"):
-                fr = sr.child("FileRef")
-                if fr is not None:
-                    changed = self.relink_ref(fr, external)[0] or changed
-            if changed:
-                s.save(target)
+            relink_set(target, lambda fr: self.relink_ref(fr, external))
             written.append(target)
         return m, written
 
-    def export_name(self, m: Manifest) -> str:
+    def export_name(self: Repo, m: Manifest) -> str:
         """The default folder name for an exported version:
         "Night Drive (2026-09-28, 3f9c2a1b) Project"."""
         name = self.config.name or os.path.basename(self.root).removesuffix(" Project")
         return f"{name} ({m.time[:10]}, {short(m.id)[:8]}) Project"
 
-    def export_size(self, ref: str) -> dict:
+    def export_size(self: Repo, ref: str) -> dict:
         """What exporting a version (a backup with every sample) copies: its
         files and the samples from outside the project it stored."""
         id, _ = self.resolve_version_or_branch(ref)
@@ -389,7 +404,7 @@ class CheckoutMixin:
         return {"version": id, "files": len(files), "samples": len(ext),
                 "bytes": sum(f.size for f in files) + sum(e.size for e in ext)}
 
-    def export_folder(self, m: Manifest) -> str:
+    def export_folder(self: Repo, m: Manifest) -> str:
         """Where a backup with every sample goes: next to the project, named
         by export_name, with " 2", " 3"... when that is taken."""
         beside = os.path.dirname(self.root)
@@ -401,7 +416,7 @@ class CheckoutMixin:
             target = os.path.join(beside, f"{base} {n} Project" if base != name else f"{name} {n}")
         return target
 
-    def export(self, ref: str, dir: str, progress: Callable[[int], None] | None = None) -> Manifest:
+    def export(self: Repo, ref: str, dir: str, progress: Callable[[int], None] | None = None) -> Manifest:
         """Writes a version as a separate Ableton project in dir (absent or
         empty). Samples from outside the project are copied into
         Samples/Imported and the sets point at them. progress gets the bytes
@@ -428,70 +443,46 @@ class CheckoutMixin:
                 self._relink_export(os.path.join(dir, *f.path.split("/")), dir, external, imported, copied)
         return m
 
-    def _relink_export(self, abs: str, dir: str, external: dict[str, FileEntry], imported: dict[str, str],
+    def _relink_export(self: Repo, abs: str, dir: str, external: dict[str, FileEntry], imported: dict[str, str],
                        copied: Callable[[int], None] = lambda n: None) -> None:
-        s = LiveSet.load(abs)
-        changed = False
+        """Points the samples of a set in an exported project (dir) at their
+        copies in it, as Live's Collect All and Save: in the project they
+        stay where they are; from elsewhere they are copied into
+        Samples/Imported (once each, by content or path: imported)."""
+        into = os.path.join(dir, "Samples", "Imported")
 
-        def point(fr: Node, target: str) -> bool:
-            c = False
-            for tag, v in (("Path", target.replace(os.sep, "/")),
-                           ("RelativePath", os.path.relpath(target, dir).replace(os.sep, "/"))):
-                n = fr.child(tag)
-                if n is not None and n.attr("Value") != v:
-                    n.set("Value", v)
-                    c = True
-            return c
-
-        for sr in s.root.iter("SampleRef"):
-            fr = sr.child("FileRef")
-            if fr is None or fr.child("Path") is None or fr.val("LivePackName", ""):
-                continue
-            orig = fr.child("Path").attr("Value")
+        def collect(fr: Node) -> tuple[bool, str]:
+            path_node = fr.child("Path")
+            if path_node is None or fr.val("LivePackName", ""):
+                return False, ""
+            orig = path_node.attr("Value")
             rel = fr.val("RelativePath", "")
-            e = self.external_by_cache_path(orig, external) or self.external_by_cache_path("/" + rel, external)
-            if e is None and fr.val("RelativePathType", "") == "3" and rel:
-                changed = point(fr, os.path.join(dir, *rel.split("/"))) or changed
-                continue
-            if e is None:
-                e = external.get(orig)
-            if e is None:
-                # Not stored with the version: copy it from where it is, as
-                # Live's Collect All and Save does (one gone stays as it was).
-                if orig and os.path.isfile(orig.replace("/", os.sep)) and not self._inside(orig):
-                    target = imported.get(orig)
-                    if target is None:
-                        target = self._free_name(os.path.join(dir, "Samples", "Imported"), orig.rsplit("/", 1)[-1])
-                        os.makedirs(os.path.dirname(target), exist_ok=True)
-                        shutil.copy2(orig.replace("/", os.sep), target)
-                        imported[orig] = target
-                        copied(os.path.getsize(target))
-                    changed = point(fr, target) or changed
-                    n = fr.child("RelativePathType")
-                    if n is not None and n.attr("Value") != "3":
-                        n.set("Value", "3")
-                        changed = True
-                continue
-            target = imported.get(e.hash)
-            if target is None:
-                folder = os.path.join(dir, "Samples", "Imported")
-                name = e.path.rsplit("/", 1)[-1]
-                target = os.path.join(folder, name)
-                if os.path.exists(target):  # another sample with that name
-                    stem, ext = os.path.splitext(name)
-                    target = os.path.join(folder, f"{stem} {e.hash[:8]}{ext}")
-                self.export_object(e.hash, target)
-                imported[e.hash] = target
-                copied(e.size)
-            changed = point(fr, target) or changed
-            n = fr.child("RelativePathType")
-            if n is not None and n.attr("Value") != "3":
-                n.set("Value", "3")  # relative to the project, as Live's Collect All and Save
-                changed = True
-        if changed:
-            s.save(abs)
+            e = self.kept_copy_of(orig, rel, external)
+            if e is None and fr.val("RelativePathType", "") == "3" and rel:  # in the project: exported with it
+                return self.point_at(fr, os.path.join(dir, *rel.split("/")), dir), ""
+            e = e or external.get(orig)
+            if e is not None:  # kept with the version
+                target = imported.get(e.hash)
+                if target is None:
+                    target = imported[e.hash] = self._free_name(into, e.path.rsplit("/", 1)[-1])
+                    self.export_object(e.hash, target)
+                    copied(e.size)
+            elif orig and os.path.isfile(orig.replace("/", os.sep)) and not self._inside(orig):
+                # Not kept with the version, but here: copied from where it is
+                # (one gone stays as it was).
+                target = imported.get(orig)
+                if target is None:
+                    target = imported[orig] = self._free_name(into, orig.rsplit("/", 1)[-1])
+                    os.makedirs(into, exist_ok=True)
+                    shutil.copy2(orig.replace("/", os.sep), target)
+                    copied(os.path.getsize(target))
+            else:
+                return False, ""
+            return self.point_at(fr, target, dir, project_relative=True), ""
 
-    def _inside(self, abs_path: str) -> bool:
+        relink_set(abs, collect)
+
+    def _inside(self: Repo, abs_path: str) -> bool:
         """Whether a sample's path is in this project (exported with it)."""
         root = os.path.realpath(self.root)
         p = os.path.realpath(abs_path.replace("/", os.sep))
@@ -508,7 +499,7 @@ class CheckoutMixin:
 
     # --- discarding ---
 
-    def restore_file(self, path: str, version: str = "", source: str = "") -> None:
+    def restore_file(self: Repo, path: str, version: str = "", source: str = "") -> None:
         """Puts one file back as it is in a version ("" for the version the
         project is on); one the version doesn't have is removed."""
         source = source or path
@@ -534,7 +525,7 @@ class CheckoutMixin:
             self.relink(one, ix)
         ix.save()
 
-    def discard_changes(self, changes: list[Change]) -> None:
+    def discard_changes(self: Repo, changes: list[Change]) -> None:
         """Puts the files of changes back as they are in the version the
         project is on: an added file is removed, a moved one goes back."""
         for c in changes:
@@ -544,7 +535,7 @@ class CheckoutMixin:
 
 
 class HistoryMixin:
-    def keep_this_version(self, message: str) -> Manifest:
+    def keep_this_version(self: Repo, message: str) -> Manifest:
         """Continues from the older version the project is on: its content
         (with any changes made since) becomes a new version on top of the
         latest one. Nothing in the history is lost."""
@@ -556,13 +547,13 @@ class HistoryMixin:
         self.save_config()
         return self.snapshot(message)
 
-    def version_changes(self, ref: str) -> list[Change]:
+    def version_changes(self: Repo, ref: str) -> list[Change]:
         """What version ref changed against its first parent, moves paired."""
         m = self.load(self.resolve(ref))
         parent = self.load(m.parents[0]) if m.parents else Manifest(files=[])
         return self.changes_between(parent, m)
 
-    def changes_between(self, a: Manifest, b: Manifest) -> list[Change]:
+    def changes_between(self: Repo, a: Manifest, b: Manifest) -> list[Change]:
         af, bf = a.file_map(), b.file_map()
         out = []
         for p in sorted(set(af) | set(bf), key=lambda s: s.encode("utf-8", "surrogateescape")):
@@ -584,7 +575,7 @@ class HistoryMixin:
             res.append(c)
         return res
 
-    def file_history(self, path: str) -> list[dict]:
+    def file_history(self: Repo, path: str) -> list[dict]:
         """The versions of the current branch (newest first) that added,
         changed, moved or deleted path, following it back through moves."""
         hashes: dict[tuple[str, str], str] = {}

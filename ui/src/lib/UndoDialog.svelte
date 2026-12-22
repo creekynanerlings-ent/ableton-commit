@@ -2,6 +2,7 @@
   // Undoing a version: a new version taking back what it changed, keeping
   // everything after it. Where a later version changed the same setting,
   // pick: keep it as it is now, or take it back.
+  import Modal from './Modal.svelte'
   import ConflictPicker from './ConflictPicker.svelte'
   import { ApiError, api } from './api'
   import { short, title } from './format'
@@ -48,8 +49,7 @@
   }
 </script>
 
-<div class="backdrop" role="presentation" onclick={onclose}></div>
-<div class="dialog" role="dialog" aria-modal="true" aria-label="Undo {title(version.message)}">
+<Modal label="Undo {title(version.message)}" {onclose} width={620}>
   <h2>Undo <span class="accent">{title(version.message) || short(version.id)}</span></h2>
   {#if error}
     <p class="error">{error}</p>
@@ -81,31 +81,9 @@
       {busy ? 'Undoing…' : 'Undo it'}
     </button>
   </div>
-</div>
+</Modal>
 
 <style>
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(5, 0, 15, .55);
-    z-index: 30;
-  }
-
-  .dialog {
-    position: fixed;
-    z-index: 31;
-    left: 50%;
-    top: 8vh;
-    transform: translateX(-50%);
-    width: min(620px, calc(100vw - 24px));
-    max-height: 84vh;
-    overflow: auto;
-    background: var(--panel);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-lg);
-    box-shadow: var(--shadow);
-    padding: 16px 18px;
-  }
 
   h2 {
     margin: 0 0 6px;

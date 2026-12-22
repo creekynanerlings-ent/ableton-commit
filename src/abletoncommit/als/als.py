@@ -36,6 +36,12 @@ class NotALiveSet(ValueError):
     pass
 
 
+# How reading a set can fail: the file (OSError), its gzip (EOFError,
+# zlib.error, BadGzipFile is an OSError) or its XML (XMLError, NotALiveSet:
+# ValueErrors). Anything else is a bug, and must not pass for these.
+UNREADABLE = (OSError, EOFError, zlib.error, ValueError)
+
+
 def _gunzip(data: bytes) -> bytes:
     return gzip.decompress(data)
 
@@ -89,7 +95,7 @@ class LiveSet:
     # --- accessors ---
 
     def live_set(self) -> Node:
-        return self.root.child("LiveSet")
+        return self.root.need("LiveSet")
 
     def creator(self) -> str:
         return self.root.attr("Creator")
@@ -101,10 +107,10 @@ class LiveSet:
         return atoi(self.live_set().val("NextPointeeId", "0"))[0]
 
     def set_next_pointee_id(self, v: int) -> None:
-        self.live_set().find("NextPointeeId").set("Value", str(v))
+        self.live_set().need("NextPointeeId").set("Value", str(v))
 
     def tracks_elem(self) -> Node:
-        return self.live_set().child("Tracks")
+        return self.live_set().need("Tracks")
 
     def tracks(self) -> list[Track]:
         return [Track(e) for e in self.tracks_elem().children if e.tag in TRACK_TAGS]
@@ -113,7 +119,7 @@ class LiveSet:
         return {t.id: t for t in self.tracks()}
 
     def scene_count(self) -> int:
-        return len(self.live_set().child("Scenes").children)
+        return len(self.live_set().need("Scenes").children)
 
     def pointee_elements(self) -> list[Node]:
         return [e for e in self.root.iter() if e.has("Id") and is_pointee_tag(e.tag)]

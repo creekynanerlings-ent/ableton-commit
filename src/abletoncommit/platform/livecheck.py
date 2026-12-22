@@ -22,7 +22,8 @@ def is_live(exe: str) -> bool:
     return "ableton live" in exe.lower()
 
 
-def _live_pids() -> list[int]:
+def live_pids() -> list[int]:
+    """The ids of the Live processes running."""
     pids = []
     for p in psutil.process_iter(["name", "exe"]):
         try:
@@ -38,7 +39,7 @@ def running() -> bool:
     """Whether an Ableton Live process appears to be running (False when
     that can't be told)."""
     try:
-        return bool(_live_pids())
+        return bool(live_pids())
     except (psutil.Error, OSError):  # pragma: no cover
         return False
 
@@ -63,6 +64,8 @@ class Unsupported(Exception):
 
 
 def _titles_windows(pids: list[int]) -> list[str]:  # pragma: no cover - Windows only
+    if sys.platform != "win32":  # (and to the type checker: the rest is Windows')
+        raise Unsupported("window titles: Windows only here")
     import ctypes
     from ctypes import wintypes
 
@@ -116,7 +119,7 @@ def shows(name: str) -> bool:
     """Whether a Live window shows the set called name (False when it can't
     be told)."""
     try:
-        pids = _live_pids()
+        pids = live_pids()
         titles = window_titles(pids) if pids else []
     except (psutil.Error, OSError, Unsupported):  # pragma: no cover
         return False
@@ -129,7 +132,7 @@ def open_set(root: str) -> str:
     project with the same name counts too. "?" when Live runs but the open
     set can't be told."""
     try:
-        pids = _live_pids()
+        pids = live_pids()
     except (psutil.Error, OSError):  # pragma: no cover
         return ""
     if not pids:

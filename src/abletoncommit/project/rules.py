@@ -182,10 +182,10 @@ class Profile:
         if not presets:
             p._applied = cls.detect(root)._applied
         else:
-            p.named = {}
+            p.named = named = {}
         for folder, name in presets.items():
             folder = _clean_folder(str(folder))
-            p.named[folder.lower()] = True
+            named[folder.lower()] = True
             name = str(name)
             if name == "none":
                 p._applied.append(_Applied(Applied(folder, "none"), None))

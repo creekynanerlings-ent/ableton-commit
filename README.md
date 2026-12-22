@@ -95,6 +95,7 @@ doesn't know that folder and would list its files as new.
 git submodule update --init          # upstream/r3v: the Go original (spec + test oracle)
 uv sync
 uv run ruff check src tests          # lint
+uv run mypy                          # type check (settings in pyproject.toml)
 uv run pytest -n auto                # unit, golden and format tests
 (cd upstream/r3v && go build -o ../../bin/r3v ./cmd/r3v) && uv run pytest -m oracle   # against Go R3V
 ```

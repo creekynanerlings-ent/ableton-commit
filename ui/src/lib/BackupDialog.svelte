@@ -3,6 +3,7 @@
   // vc-backups folder, or a project of its own next to this one with every
   // sample copied in (Live's Collect All and Save). Nothing in the project
   // changes, so Live can keep the song open.
+  import Modal from './Modal.svelte'
   import { api } from './api'
   import { bytes, short, title } from './format'
   import { app, AppState } from './state.svelte'
@@ -51,8 +52,7 @@
   }
 </script>
 
-<div class="backdrop" role="presentation" onclick={() => !busy && onclose()}></div>
-<div class="dialog" role="dialog" aria-modal="true" aria-label="Back up {title(message) || short(id)}">
+<Modal label="Back up {title(message) || short(id)}" {onclose} closable={!busy}>
   <h2>Back up <span class="accent">{short(id)}</span> · {title(message)}</h2>
   <p class="muted small">On {branch}. Saves it as a Live Set you can open any time; your project doesn't change.</p>
 
@@ -66,7 +66,8 @@
       <span>A project of its own next to this one, with every sample copied in, like Live's <i>Collect All and Save</i>.
         You can move it, share it, or open it on another computer.</span>
       {#if size}
-        <span class="size">Copies {size.samples} sample{size.samples === 1 ? '' : 's'} · about {bytes(size.bytes)}</span>
+        <span class="size">Copies the project's {size.files} file{size.files === 1 ? '' : 's'}{size.samples
+            ? ` and ${size.samples} sample${size.samples === 1 ? '' : 's'} from outside it` : ''} · about {bytes(size.bytes)}</span>
       {/if}
     </button>
   </div>
@@ -96,31 +97,9 @@
       title={app.backup?.state === 'copying' ? 'Another backup of this project is copying' : undefined}
       >{busy ? 'Backing up…' : 'Back up'}</button>
   </div>
-</div>
+</Modal>
 
 <style>
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(5, 0, 15, .55);
-    z-index: 30;
-  }
-
-  .dialog {
-    position: fixed;
-    z-index: 31;
-    left: 50%;
-    top: 8vh;
-    transform: translateX(-50%);
-    width: min(560px, calc(100vw - 24px));
-    max-height: 84vh;
-    overflow: auto;
-    background: var(--panel);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-lg);
-    box-shadow: var(--shadow);
-    padding: 16px 18px;
-  }
 
   h2 {
     margin: 0 0 4px;

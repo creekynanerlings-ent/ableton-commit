@@ -2,6 +2,7 @@
   // The project check (R3V's Inventory): the sets, the Live that saved each
   // and the plugins it uses, and where the samples are, missing ones first.
   // It only reads the folder: nothing changes.
+  import Modal from './Modal.svelte'
   import { api } from './api'
   import { bytes } from './format'
   import { app } from './state.svelte'
@@ -20,8 +21,7 @@
   const fileName = (p: string) => p.split(/[\\/]/).pop()
 </script>
 
-<div class="backdrop" role="presentation" onclick={onclose}></div>
-<div class="dialog" role="dialog" aria-modal="true" aria-label="Project check">
+<Modal label="Project check" {onclose}>
   <h2>Project check</h2>
   {#if failed}
     <p class="error">{failed}</p>
@@ -67,40 +67,23 @@
     <section>
       <h3>Samples</h3>
       <ul class="counts">
-        <li><b>{s.in_project}</b> in the project folder</li>
-        <li><b>{s.external.length}</b> outside it ({bytes(s.external.reduce((n, e) => n + e.size, 0))}): kept with
-          your versions, so they come back even if moved</li>
-        <li><b>{s.pack_refs}</b> from {plural(s.packs.length, 'Live pack')}{#if s.packs.length}: {s.packs.join(', ')}{/if}
-          <span class="faint">(not kept: every computer with Live has its packs)</span></li>
+        {#if s.in_project}<li><b>{s.in_project}</b> in the project folder</li>{/if}
+        {#if s.external.length}
+          <li><b>{s.external.length}</b> outside it ({bytes(s.external.reduce((n, e) => n + e.size, 0))}): kept with
+            your versions, so they come back even if moved</li>
+        {/if}
+        {#if s.pack_refs}
+          <li><b>{s.pack_refs}</b> from {plural(s.packs.length, 'Live pack')}{#if s.packs.length}: {s.packs.join(', ')}{/if}
+            <span class="faint">(not kept: every computer with Live has its packs)</span></li>
+        {/if}
+        {#if !s.in_project && !s.external.length && !s.pack_refs && !s.missing.length}<li>No samples</li>{/if}
       </ul>
     </section>
   {/if}
   <div class="buttons"><button onclick={onclose}>Close</button></div>
-</div>
+</Modal>
 
 <style>
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(5, 0, 15, .55);
-    z-index: 30;
-  }
-
-  .dialog {
-    position: fixed;
-    z-index: 31;
-    left: 50%;
-    top: 8vh;
-    transform: translateX(-50%);
-    width: min(560px, calc(100vw - 24px));
-    max-height: 84vh;
-    overflow: auto;
-    background: var(--panel);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-lg);
-    box-shadow: var(--shadow);
-    padding: 16px 18px;
-  }
 
   h2 {
     margin: 0 0 6px;

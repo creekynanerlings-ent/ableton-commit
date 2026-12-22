@@ -402,3 +402,21 @@ def test_go_reads_and_writes_same_layout(repo):
     assert os.path.exists(os.path.join(d, "trees", m.tree[:2], m.tree[2:]))
     assert all(repo.store.has(f.hash) for f in m.files)
     assert open(os.path.join(d, "index.bin"), "rb").read().startswith(b"R3V-INDEX-1\n")
+
+
+def test_set_details_skip_unreadable_sets_but_not_bugs(repo, monkeypatch):
+    from abletoncommit.project import status as repomod
+
+    m = repo.snapshot("one")
+    old = m.file_map()["Song.als"].hash
+    with open(repo.abs("Song.als"), "wb") as f:
+        f.write(b"half-written by Live")  # (not gzip yet)
+    assert repo.working_set_diff(old, "", "Song.als") is None
+    assert repo.stored_set_diff(old, "ab" * 32) is None  # (not stored here)
+
+    def bug(a, b):
+        raise TypeError("a bug in the diff")
+
+    monkeypatch.setattr(repomod, "set_diff", bug)
+    with pytest.raises(TypeError):
+        repo.stored_set_diff(old, old)

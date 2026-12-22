@@ -237,7 +237,7 @@ def reopen_target(root: str, was: str) -> str:
 
 def live_app() -> str:
     """The running Live: its .app on macOS, its .exe on Windows ("" if none)."""
-    for pid in livecheck._live_pids():
+    for pid in livecheck.live_pids():
         try:
             import psutil
 

@@ -30,7 +30,7 @@
       {#if app.status?.version} · version {short(app.status.version)}{/if}
       {#if app.status?.on_older_version}<span class="past-tag">older version</span>{/if}
       {#if app.loading} · reading…{/if}
-      {#if app.working} · {app.working}…{/if}
+      {#if app.working && !app.asking} · {app.working}…{/if}
     </div>
   </div>
   <div class="actions">

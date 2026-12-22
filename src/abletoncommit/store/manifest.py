@@ -280,15 +280,15 @@ def parse(id: str, data: bytes) -> Manifest:
     files (read its trees for them)."""
     got = id_of(data)
     if got != id:
-        raise ValueError(f"manifest {_short(id)}: content hash is {_short(got)}")
+        raise ValueError(f"manifest {short(id)}: content hash is {short(got)}")
     try:
         m, _ = _decode(data)
     except _Bad:
-        raise ValueError(f"manifest {_short(id)}: not valid JSON for a record") from None
+        raise ValueError(f"manifest {short(id)}: not valid JSON for a record") from None
     if m.version > FORMAT:
-        raise NewerFormatError(f"version {_short(id)}")
+        raise NewerFormatError(f"version {short(id)}")
     if m.version < 1 or not valid_hash(m.tree):
-        raise ValueError(f"manifest {_short(id)}: not a version record (tree {m.tree!r})")
+        raise ValueError(f"manifest {short(id)}: not a version record (tree {m.tree!r})")
     m.id = id
     return m
 
@@ -300,11 +300,12 @@ def valid_hash(h: str) -> bool:
     return bool(_HEX64.fullmatch(h))
 
 
-def _short(id: str) -> str:
+def short(id: str) -> str:
+    """A version or content id as shown: its first 10 characters."""
     return id[:10]
 
 
 __all__ = [
     "FORMAT", "ACTOR_AGENT", "NewerFormatError", "FileEntry", "Actor", "Manifest", "id_of",
-    "title", "details", "message", "restore", "parse", "valid_hash",
+    "title", "details", "message", "restore", "parse", "valid_hash", "short",
 ]

@@ -10,7 +10,7 @@ set -eu
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 bundle="${1:-$root/build/plugin/VST3/Release/Ableton Commit.vst3}"
-version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/pyproject.toml" | head -1)"
+version="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$root/src/abletoncommit/__init__.py" | head -1)"
 [ -d "$bundle" ] || { echo "no plug-in at $bundle: build it first" >&2; exit 1; }
 [ -x "$bundle/Contents/Resources/engine/acm" ] || { echo "the plug-in has no engine inside: run scripts/build_engine.py and build again" >&2; exit 1; }
 

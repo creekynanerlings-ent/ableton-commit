@@ -15,10 +15,15 @@ in, other files the undo would change refuse it (commit or discard first).
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 from ..store import manifest as mf
 from ..store.manifest import Manifest
-from .branches import MergeConflict, MergeOptions, file_changes
+from .merging import MergeConflict, MergeOptions, file_changes
 from .repo import R3VError, is_set
+
+if TYPE_CHECKING:  # (each mixin's self: the Repo they make up, __init__.py)
+    from . import Repo
 
 
 class NothingToUndo(R3VError):
@@ -29,7 +34,7 @@ class NothingToUndo(R3VError):
 
 
 class UndoMixin:
-    def _undo_target(self, ref: str, opts: MergeOptions) -> tuple[Manifest, Manifest, list[str], Manifest]:
+    def _undo_target(self: Repo, ref: str, opts: MergeOptions) -> tuple[Manifest, Manifest, list[str], Manifest]:
         """(the latest version, the files with ref's changes taken back, how
         sets were merged, ref's version)."""
         self.guard_latest()
@@ -47,11 +52,11 @@ class UndoMixin:
         undone, log = self.merge_manifests(bad, cur, before, opts)
         return cur, undone, log, bad
 
-    def undo_message(self, bad: Manifest) -> str:
+    def undo_message(self: Repo, bad: Manifest) -> str:
         title = mf.title(bad.message).strip()
         return f'Undo "{title}"' if title else "Undo version " + bad.id[:10]
 
-    def preview_undo(self, ref: str) -> dict:
+    def preview_undo(self: Repo, ref: str) -> dict:
         """What undoing version ref would change and what clashes with later
         versions, without changing anything."""
         id = self.resolve(ref)
@@ -66,7 +71,7 @@ class UndoMixin:
             out["conflicts"] = e.conflicts
         return out
 
-    def undo_version(self, ref: str, message: str, opts: MergeOptions) -> dict:
+    def undo_version(self: Repo, ref: str, message: str, opts: MergeOptions) -> dict:
         """Saves a version after the latest that takes back version ref's
         changes, and puts it in place."""
         cur, undone, log, bad = self._undo_target(ref, opts)
@@ -76,8 +81,8 @@ class UndoMixin:
         undone.message = message or self.undo_message(bad)
         changes = self.status()
         self.save(undone)
-        out = {"action": "undone", "undone": bad.id, "from": cur.id, "to": undone.id, "saved": undone.id,
-               "merged": log}
+        out: dict[str, Any] = {"action": "undone", "undone": bad.id, "from": cur.id, "to": undone.id,
+                               "saved": undone.id, "merged": log}
         if changes:
             out["relinked"] = self.put_keeping_work(cur, undone, changes, "undoing a version", "an undo")
             out["kept_work"] = True

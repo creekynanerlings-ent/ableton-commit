@@ -110,15 +110,15 @@ def _placement_fp(e: Node) -> str:
     return "|".join(fingerprint(e.find(p)) for p in PLACEMENT_PATHS)
 
 
-def _parent_of(e: Node, path: str) -> Node | None:
+def _parent_of(e: Node, path: str) -> Node:
     """The parent of the element at a slash path relative to e."""
     i = path.rfind("/")
-    return e.find(path[:i]) if i >= 0 else e
+    return e.need(path[:i]) if i >= 0 else e
 
 
 def _replace_child(e: Node, path: str, n: Node) -> None:
     """Replaces the element at path with n, keeping position and tail."""
-    _parent_of(e, path).replace(e.find(path), n)
+    _parent_of(e, path).replace(e.need(path), n)
 
 
 def _replace_at(parent: Node, old: Node, n: Node) -> None:
@@ -262,12 +262,17 @@ class _Merger:
             if decision == "theirs":
                 ls = self.merged.live_set()
                 mine, their = section_elems(self.merged, sec), section_elems(self.theirs, sec)
-                for a, b in zip(mine, their, strict=False):
+                for path, a, b in zip(sec.paths, mine, their, strict=True):
+                    if a is None or b is None:
+                        # (R3V stops here: a set from another Live may lack one.)
+                        self.log(f"{sec.name}: {'yours' if a is None else 'theirs'} has no {path}, kept as it was")
+                        continue
                     _replace_at(ls, a, self.import_node(b))
 
     def merge_tracks(self) -> None:
         tracks_elem = self.merged.tracks_elem()
         merged_by_id: dict[str, Node] = {}
+        t: Track | None  # (a track of one side; below, of each side in turn)
         for t in self.merged.tracks():
             merged_by_id[t.id] = t.elem
             self.set_ident(t.elem, self.ident_for(t.id))
@@ -324,14 +329,14 @@ class _Merger:
             e.set("Id", new_id)
             if rename:
                 # EffectiveName is derived by Live; an empty UserName means auto-named.
-                user, eff = e.find("Name/UserName"), e.find("Name/EffectiveName")
+                user, eff = e.need("Name/UserName"), e.need("Name/EffectiveName")
                 name = user.attr("Value") or AUTO_NUMBER_RE.sub("", eff.attr("Value"))
                 user.set("Value", name + rename)
                 eff.set("Value", name + rename)
             if after is not None:
                 # A conflict copy sits next to ours' track, in the same group/output.
                 for p in PLACEMENT_PATHS:
-                    _replace_child(e, p, after.find(p).clone())
+                    _replace_child(e, p, after.need(p).clone())
             self.set_ident(e, {"theirs": tid})
             merged_by_id[new_id] = e
             if after is not None:
@@ -359,6 +364,7 @@ class _Merger:
             b, o, t = self.track("base", tid), self.track("ours", tid), self.track("theirs", tid)
             decision = three_way(self.track_fp(b), self.track_fp(o), self.track_fp(t))
             any_ = t or o or b
+            assert any_ is not None  # (tid is a track of one of the sides)
             label = f'{any_.kind} "{any_.name}"'
 
             if decision == "ours":
@@ -459,9 +465,9 @@ class _Merger:
             donor = src[decision]
             if _placement_fp(donor) != _placement_fp(e):
                 for p in PLACEMENT_PATHS:
-                    _replace_child(e, p, donor.find(p).clone())
+                    _replace_child(e, p, donor.need(p).clone())
                 if decision == "theirs":
-                    g = e.child("TrackGroupId")
+                    g = e.need("TrackGroupId")
                     if g.attr("Value") in self.theirs_renumber:
                         g.set("Value", self.theirs_renumber[g.attr("Value")])
 
@@ -479,8 +485,10 @@ class _Merger:
                 # Live routes former group members to the main output.
                 out = t.elem.find("DeviceChain/AudioOutputRouting")
                 if out is not None and out.val("Target", "") == "AudioOut/GroupTrack":
-                    out.child("Target").set("Value", "AudioOut/Main")
-                    out.child("UpperDisplayString").set("Value", "Master")
+                    for tag, v in (("Target", "AudioOut/Main"), ("UpperDisplayString", "Master")):
+                        n = out.child(tag)
+                        if n is not None:
+                            n.set("Value", v)
             for target in t.elem.iter("Target"):
                 m = ROUTING_TRACK_RE.search(target.attr("Value"))
                 if m and m.group(1) not in ids:
@@ -592,9 +600,11 @@ class _Merger:
                 elif chosen is not None:
                     h = chosen.clone()
                 else:
+                    if template is None:
+                        raise ValueError("no send in any of the sets to make one from")
                     h = self.import_node(template)
-                    send = h.child("Send")
-                    send.child("Manual").set("Value", send.val("MidiControllerRange/Min", ""))
+                    send = h.need("Send")
+                    send.need("Manual").set("Value", send.val("MidiControllerRange/Min", ""))
                 holders.append(h)
             for i, h in enumerate(holders):
                 h.set("Id", str(i))
@@ -648,8 +658,8 @@ class _Merger:
                     while len(slots.children) < scenes:
                         slots.append(group_slot.clone())
                     del slots.children[scenes:]
-                    for i, gs in enumerate(slots.children):
-                        gs.set("Id", str(i))
+                    for i, slot in enumerate(slots.children):
+                        slot.set("Id", str(i))
                     retail(slots)
             if t.kind == "ReturnTrack":
                 continue
@@ -693,9 +703,9 @@ class _Merger:
                 next_id += 1
                 e.set("Id", n)
                 renumbered += 1
-                u = unit_of.get(e)
-                if u is not None:
-                    remaps.setdefault(u, {})[old] = n
+                unit = unit_of.get(e)
+                if unit is not None:
+                    remaps.setdefault(unit, {})[old] = n
                 old = n
             used.add(old)
         for u, mapping in remaps.items():

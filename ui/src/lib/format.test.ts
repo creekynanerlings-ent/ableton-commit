@@ -16,6 +16,11 @@ describe('format', () => {
     expect(ago('2026-12-11T09:00:00Z', now)).toBe('3 h ago')
     expect(ago('2026-12-10T10:00:00Z', now)).toBe('yesterday')
     expect(ago('not a time', now)).toBe('not a time')
+    // (local times) the day before at 8 AM is yesterday; two days before at 5 PM is a date
+    const tenAm = new Date(2026, 11, 22, 10, 0)
+    expect(ago(new Date(2026, 11, 21, 8, 0).toISOString(), tenAm)).toBe('yesterday')
+    expect(ago(new Date(2026, 11, 20, 17, 33).toISOString(), tenAm)).not.toBe('yesterday')
+    expect(ago(new Date(2026, 11, 20, 17, 33).toISOString(), tenAm)).toMatch(/20/)
   })
 
   it('sums up changes', () => {

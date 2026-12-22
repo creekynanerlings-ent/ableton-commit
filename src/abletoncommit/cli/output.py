@@ -13,9 +13,9 @@ codes, fields and statuses.
 from __future__ import annotations
 
 import sys
+from typing import Any
 
 from .. import gojson
-from ..diff.weight import track_weight  # noqa: F401  (re-exported for commands)
 from ..store import manifest as mf
 from ..store.blob import NewerFormatError as BlobNewer
 from ..store.manifest import Manifest
@@ -101,7 +101,7 @@ class Out:
     def fail(self, command: str, err: BaseException) -> int:
         ce = classify(err)
         if self.json:
-            e = {"code": ce.code, "message": str(ce)}
+            e: dict[str, Any] = {"code": ce.code, "message": str(ce)}
             if ce.hint:
                 e["hint"] = ce.hint
             e["exit"] = ce.exit
@@ -116,11 +116,15 @@ class Out:
                 print(ce.hint, file=self.stderr)
         return ce.exit
 
-    def warn(self, msg: str) -> None:
-        print(msg, file=self.stderr)
-
     def text(self, msg: str = "") -> None:
         print(msg, file=self.stdout)
+
+    def lines(self, msgs: list[str], empty: str = "") -> None:
+        """Each of msgs on its line; empty when there are none."""
+        for m in msgs:
+            self.text(m)
+        if not msgs and empty:
+            self.text(empty)
 
     def _print(self, v) -> None:
         self.stdout.write(gojson.marshal_indent(_plain(v)) + "\n")
@@ -144,7 +148,7 @@ def _plain(v):
 
 
 def version_json(m: Manifest) -> dict:
-    out = {"id": m.id, "time": m.time, "author": m.author}
+    out: dict[str, Any] = {"id": m.id, "time": m.time, "author": m.author}
     if m.author_id:
         out["author_id"] = m.author_id
     out["message"] = m.message
@@ -182,9 +186,7 @@ def conflict_json(c) -> dict:
     return out
 
 
-def parked_json(p: dict | None) -> dict | None:
-    if p is None:
-        return None
+def parked_json(p: dict) -> dict:
     out = {"branch": p["branch"]}
     if p.get("at"):
         out["at"] = p["at"]

@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from .manifest import FileEntry, _short, id_of, valid_hash
+from .manifest import FileEntry, id_of, short, valid_hash
 
 
 @dataclass(frozen=True)
@@ -45,12 +45,12 @@ def parse_tree(hash: str, data: bytes) -> list[TreeEntry]:
     """Reads a tree and checks it against its hash."""
     got = id_of(data)
     if got != hash:
-        raise ValueError(f"tree {_short(hash)}: content hash is {_short(got)}")
+        raise ValueError(f"tree {short(hash)}: content hash is {short(got)}")
     text = data.decode("utf-8", "surrogateescape")
     if text == "":
         return []
     if not text.endswith("\n"):
-        raise ValueError(f"tree {_short(hash)}: unterminated line")
+        raise ValueError(f"tree {short(hash)}: unterminated line")
     out = []
     for line in text[:-1].split("\n"):
         e = None
@@ -63,7 +63,7 @@ def parse_tree(hash: str, data: bytes) -> list[TreeEntry]:
             if len(parts) == 4 and _is_size(parts[2]):
                 e = TreeEntry(name=parts[3], dir=False, hash=parts[1], size=int(parts[2]))
         if e is None or e.name == "" or "/" in e.name or not valid_hash(e.hash):
-            raise ValueError(f"tree {_short(hash)}: bad line {line!r}")
+            raise ValueError(f"tree {short(hash)}: bad line {line!r}")
         out.append(e)
     return out
 
