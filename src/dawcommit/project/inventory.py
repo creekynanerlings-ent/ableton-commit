@@ -15,6 +15,12 @@ from .repo import is_set
 
 @dataclass
 class SetInventory:
+    """One Live Set in the project check.
+
+    Attributes:
+        path: Its path in the project.
+        plugins: The plugins it uses.
+    """
     path: str
     version: str = ""  # the Live version that saved it ("12.1.5")
     creator: str = ""  # as the file's header says it ("Ableton Live 12.1.5")
@@ -24,6 +30,7 @@ class SetInventory:
 
 @dataclass
 class SampleInventory:
+    """Where a project's samples are: in the project, elsewhere, in packs, or missing."""
     in_project: int = 0  # in the project folder
     external: list[tuple[str, int]] = field(default_factory=list)  # elsewhere: kept with the versions
     packs: list[str] = field(default_factory=list)  # from Live packs: not kept (each computer has its packs)
@@ -33,6 +40,7 @@ class SampleInventory:
 
 @dataclass
 class Inventory:
+    """The project check: the files tracked and left out, the sets, and the samples."""
     files: int = 0  # tracked files
     bytes: int = 0
     ignored: int = 0  # files the rules leave out (Live's backups, caches)
@@ -41,6 +49,7 @@ class Inventory:
     samples: SampleInventory = field(default_factory=SampleInventory)
 
     def to_json(self) -> dict:
+        """The check as JSON, as ``dcm check --json`` and the app give it."""
         return {
             "files": self.files, "bytes": self.bytes, "ignored": self.ignored, "ignored_bytes": self.ignored_bytes,
             "sets": [{"path": s.path, "version": s.version, "creator": s.creator, "error": s.error,
@@ -120,6 +129,7 @@ def inventory(r: Repo) -> Inventory:
 
 
 def _under(p: str, folder: str) -> bool:
+    """Whether a path is in a folder (False on another drive)."""
     try:
         rel = os.path.relpath(p, folder)
     except ValueError:
@@ -128,6 +138,7 @@ def _under(p: str, folder: str) -> bool:
 
 
 def _size(p: str) -> int:
+    """A file's size (0 when it can't be read)."""
     try:
         return os.path.getsize(p)
     except OSError:

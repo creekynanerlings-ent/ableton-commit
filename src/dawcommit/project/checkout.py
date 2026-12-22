@@ -67,6 +67,7 @@ _LEFTOVER = re.compile(r"^\.r3v-[^/\\]+$")
 
 
 class CheckoutMixin:
+    """The Repo's checkout: writing a version's files, relinking samples, and exporting."""
     def checkout(self: Repo, ref: str, force: bool) -> tuple[Manifest, list[str]]:
         """Makes the working files match version ref, relinking samples for
         this computer. Unless force, refuses to overwrite changes not
@@ -159,6 +160,15 @@ class CheckoutMixin:
             return self.rules()
 
     def move_file(self: Repo, frm: str, to: str) -> bool:
+        """Moves a working file inside the project, removing folders it leaves empty.
+
+        Args:
+            frm: Where it is (project-relative).
+            to: Where it goes.
+
+        Returns:
+            False when something else is there already or the move failed.
+        """
         dst = self.abs(to)
         if os.path.exists(dst) and os.path.normcase(self.abs(frm)) != os.path.normcase(dst):
             return False  # something is there already
@@ -240,6 +250,7 @@ class CheckoutMixin:
                 and not self.store.has(f.hash)]
 
     def remove_leftovers(self: Repo) -> None:
+        """Removes the temporary ``.r3v-*`` files an interrupted write left in the project."""
         for d, dirs, files in os.walk(self.root):
             if META_DIR in dirs:
                 dirs.remove(META_DIR)
@@ -269,6 +280,20 @@ class CheckoutMixin:
         return notes
 
     def relink_ref(self: Repo, fr: Node, external: dict[str, FileEntry]) -> tuple[bool, str]:
+        """Points a sample reference (a FileRef) at the sample on this computer.
+
+        A project-relative reference is pointed at this project; a sample outside
+        the project that isn't here is put in ``.r3v/external``; a pack's sample is
+        left as it is.
+
+        Args:
+            fr: The FileRef element; changed in place.
+            external: The version's samples outside the project, by original path.
+
+        Returns:
+            Whether the reference changed, and a note for people ("" when none):
+            where it now points, or which sample is missing.
+        """
         path_node = fr.child("Path")
         if path_node is None or fr.val("LivePackName", ""):
             return False, ""
@@ -326,6 +351,15 @@ class CheckoutMixin:
         return os.path.join(self.dir, EXTERNAL_DIR, e.hash, e.path.rsplit("/", 1)[-1])
 
     def external_by_cache_path(self: Repo, p: str, external: dict[str, FileEntry]) -> FileEntry | None:
+        """The external sample a path in a ``.r3v/external`` folder is a copy of.
+
+        Args:
+            p: The path.
+            external: The version's external samples.
+
+        Returns:
+            The entry with that hash, or None.
+        """
         h = self.cache_hash(p)
         if not h:
             return None
@@ -490,6 +524,7 @@ class CheckoutMixin:
 
     @staticmethod
     def _free_name(folder: str, name: str) -> str:
+        """A path in a folder for a file name that isn't taken (``name 2.ext``, ``name 3.ext``, ...)."""
         target, n = os.path.join(folder, name), 1
         stem, ext = os.path.splitext(name)
         while os.path.exists(target):
@@ -535,6 +570,7 @@ class CheckoutMixin:
 
 
 class HistoryMixin:
+    """The Repo's history: keeping an older version, what versions changed, and a file's history."""
     def keep_this_version(self: Repo, message: str) -> Manifest:
         """Continues from the older version the project is on: its content
         (with any changes made since) becomes a new version on top of the
@@ -554,6 +590,15 @@ class HistoryMixin:
         return self.changes_between(parent, m)
 
     def changes_between(self: Repo, a: Manifest, b: Manifest) -> list[Change]:
+        """What changed between two versions, file by file.
+
+        Args:
+            a: The older version.
+            b: The newer version.
+
+        Returns:
+            The changes (added, modified, deleted, renamed), sorted by path.
+        """
         af, bf = a.file_map(), b.file_map()
         out = []
         for p in sorted(set(af) | set(bf), key=lambda s: s.encode("utf-8", "surrogateescape")):

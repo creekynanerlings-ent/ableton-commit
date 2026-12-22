@@ -58,6 +58,7 @@ def trim_space(s: str) -> str:
 
 
 def _positional(r: str) -> str:
+    """A number's repr in positional notation (no exponent), without trailing zeros."""
     from decimal import Decimal
 
     s = format(Decimal(r), "f")

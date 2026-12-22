@@ -34,6 +34,11 @@ TEXT_KEY_PREFIX = "text:"
 
 
 class TouchedChanges(Dirty):
+    """The merge would write or delete files that have unsaved changes.
+
+    Attributes:
+        paths: Those files.
+    """
     def __init__(self, paths: list[str]) -> None:
         self.paths = paths
         shown = ", ".join(paths[:10]) + (f" and {len(paths) - 10} more" if len(paths) > 10 else "")
@@ -43,6 +48,19 @@ class TouchedChanges(Dirty):
 
 @dataclass
 class ConflictItem:
+    """A conflict a merge can't decide on its own, as people and the page see it.
+
+    Attributes:
+        key: What to decide it by (in MergeOptions.resolutions).
+        file: The file.
+        unit: What in the file: a track (e.g. AudioTrack "Bass"), or the file.
+        description: What happened on each side.
+        can_keep_both: ``both`` is a choice (keep theirs beside ours).
+        hunk: For a text file: the hunk's number.
+        base: For a text hunk: the lines as they were.
+        ours: For a text hunk: our lines.
+        theirs: For a text hunk: their lines.
+    """
     key: str  # pass back in MergeOptions.resolutions
     file: str
     unit: str  # e.g. AudioTrack "Bass", or the file itself
@@ -67,6 +85,12 @@ class ConflictItem:
 
 
 class MergeConflict(R3VError):
+    """A merge stopped: some conflicts need a decision.
+
+    Attributes:
+        conflicts: The conflicts.
+        log: What the merge did before it stopped.
+    """
     code = "merge_conflict"
 
     def __init__(self, conflicts: list[ConflictItem], log: list[str]) -> None:
@@ -78,14 +102,32 @@ class MergeConflict(R3VError):
 
 @dataclass
 class MergeOptions:
+    """How a merge decides conflicts.
+
+    Attributes:
+        strategy: For conflicts without a resolution: ``fail``, ``ours``,
+            ``theirs`` or ``both``.
+        resolutions: Choices by conflict key.
+        resolved: Files as they should be, by path (from the page).
+    """
     strategy: str = "fail"  # for conflicts without a resolution: fail | ours | theirs | both
     resolutions: dict[str, str] = field(default_factory=dict)  # by ConflictItem.key
     resolved: dict[str, bytes] = field(default_factory=dict)  # files as they should be, by path
 
     def choice(self, key: str) -> str:
+        """The choice for a conflict: its resolution, else the strategy."""
         return self.resolutions.get(key) or self.strategy or "fail"
 
     def for_set(self, path: str) -> tuple[str, dict[str, str]]:
+        """The options for one Live Set's merge.
+
+        Args:
+            path: The set's path.
+
+        Returns:
+            The strategy, and the resolutions of the set's conflicts by their key
+            inside the set.
+        """
         prefix = path + SET_KEY_SEP
         return self.strategy or "fail", {k[len(prefix):]: v for k, v in self.resolutions.items()
                                          if k.startswith(prefix)}
@@ -94,6 +136,7 @@ class MergeOptions:
 class MergeMixin:
     # --- merging ---
 
+    """The Repo's merging: of files, Live Sets track by track, and text files hunk by hunk."""
     def merge_set(self: Repo, path: str, base_hash: str, ours_hash: str, theirs_hash: str,
                   opts: MergeOptions) -> tuple[FileEntry, list[str], list[ConflictItem]]:
         """One Live Set changed on both sides, merged track by track."""
@@ -481,6 +524,7 @@ def theirs_name(p: str, taken: set[str]) -> str:
 
 
 def _breaks_json(data: list[bytes], merged: bytes) -> bool:
+    """Whether a text merge turned valid JSON files into invalid JSON."""
     def valid(b: bytes) -> bool:
         try:
             json.loads(b)

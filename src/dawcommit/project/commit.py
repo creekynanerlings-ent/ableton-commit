@@ -22,7 +22,13 @@ if TYPE_CHECKING:  # (each mixin's self: the Repo they make up, __init__.py)
 class CommitMixin:
     # --- committing ---
 
+    """The Repo's committing: hashing and storing the working files as a new version."""
     def guard_switch(self: Repo) -> None:
+        """Refuses to go on while a switch is left half-way.
+
+        Raises:
+            SwitchUnfinished: One is.
+        """
         if self.unfinished_switch():
             raise SwitchUnfinished()
 
@@ -128,6 +134,15 @@ class CommitMixin:
         return external, packs, missing
 
     def original_externals(self: Repo, hash: str, fallback: str) -> list[FileEntry]:
+        """Where a sample outside the project came from, for the new version's record.
+
+        Args:
+            hash: The sample's hash.
+            fallback: Its path, when the current version doesn't know it.
+
+        Returns:
+            The current version's entries with that hash, else one at ``fallback``.
+        """
         out = []
         if self.head():
             out = [e for e in self.load(self.head()).external or [] if e.hash == hash]
@@ -140,6 +155,7 @@ class CommitMixin:
         return out
 
     def in_project(self: Repo, path: str) -> bool:
+        """Whether a path is in the project folder (False on another drive)."""
         p = os.path.abspath(from_slash(path))
         try:
             rel = os.path.relpath(p, self.root)

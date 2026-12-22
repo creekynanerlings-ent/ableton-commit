@@ -11,6 +11,18 @@ from ..store.store import hash_file
 
 
 def verify(r) -> dict:
+    """Checks the history kept on this computer (``dcm verify``).
+
+    Looks for missing or unreadable versions and folder lists, stored files
+    whose content no longer matches their hash, files neither stored nor in the
+    project, and branches whose latest version is missing.
+
+    Args:
+        r: The repository.
+
+    Returns:
+        The counts checked, the problems found, and a summary for people.
+    """
     problems: list[dict] = []
 
     def problem(kind: str, id: str = "", path: str = "", detail: str = "") -> None:

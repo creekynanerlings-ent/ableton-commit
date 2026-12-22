@@ -27,6 +27,7 @@ if TYPE_CHECKING:  # (each mixin's self: the Repo they make up, __init__.py)
 
 
 class NothingToUndo(R3VError):
+    """What the version changed is already gone, so there's nothing to undo."""
     code = "nothing_to_undo"
 
     def __init__(self) -> None:
@@ -34,6 +35,7 @@ class NothingToUndo(R3VError):
 
 
 class UndoMixin:
+    """The Repo's undo: a new version that takes back what one version changed."""
     def _undo_target(self: Repo, ref: str, opts: MergeOptions) -> tuple[Manifest, Manifest, list[str], Manifest]:
         """(the latest version, the files with ref's changes taken back, how
         sets were merged, ref's version)."""
@@ -53,6 +55,7 @@ class UndoMixin:
         return cur, undone, log, bad
 
     def undo_message(self: Repo, bad: Manifest) -> str:
+        """The message of a version undoing another: ``Undo "<its title>"``."""
         title = mf.title(bad.message).strip()
         return f'Undo "{title}"' if title else "Undo version " + bad.id[:10]
 

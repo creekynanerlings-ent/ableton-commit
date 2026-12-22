@@ -85,6 +85,16 @@ def _myers(a: list[int], b: list[int]) -> list[str] | None:
 
 
 def _backtrack(trace: list[list[int]], n: int, m: int) -> list[str]:
+    """Walks a Myers diff's trace back from the end into the edit script.
+
+    Args:
+        trace: The furthest x on each diagonal, after each step.
+        n: How many lines the old text has.
+        m: How many lines the new text has.
+
+    Returns:
+        One step per line, in order: ``=`` kept, ``-`` removed, ``+`` added.
+    """
     out: list[str] = []
     x, y = n, m
     for d in range(len(trace) - 1, -1, -1):
@@ -129,6 +139,7 @@ class Line:
     text: str
 
     def to_json(self) -> dict:
+        """The line as JSON, as the app reads it."""
         return {"kind": self.kind, "old": self.old, "new": self.new, "text": self.text}
 
 
@@ -139,6 +150,7 @@ class Hunk:
     lines: list[Line] = field(default_factory=list)
 
     def to_json(self) -> dict:
+        """The hunk as JSON, as the app reads it."""
         return {"lines": [l.to_json() for l in self.lines]}
 
 

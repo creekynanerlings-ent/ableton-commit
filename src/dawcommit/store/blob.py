@@ -79,6 +79,7 @@ class Encoded:
     encoded: bool = False  # has the header (compressed or stored behind it)
 
     def remove(self) -> None:
+        """Removes the temporary file, when there is one."""
         if self.temp:
             try:
                 os.remove(self.path)
@@ -154,9 +155,18 @@ class _HashingWriter(io.RawIOBase):
         self.f, self.h, self.n = f, h, 0
 
     def writable(self) -> bool:
+        """True: it's a writer."""
         return True
 
     def write(self, b) -> int:
+        """Writes bytes through, hashing and counting them.
+
+        Args:
+            b: The bytes.
+
+        Returns:
+            How many were written (all of them).
+        """
         self.f.write(b)
         self.h.update(b)
         self.n += len(b)
@@ -164,6 +174,13 @@ class _HashingWriter(io.RawIOBase):
 
 
 def _copy(src: BinaryIO, dst, bufsize: int = 1 << 20) -> None:
+    """Copies a file object to another in pieces.
+
+    Args:
+        src: Where to read.
+        dst: Where to write.
+        bufsize: How much to copy at a time.
+    """
     while chunk := src.read(bufsize):
         dst.write(chunk)
 
@@ -214,6 +231,7 @@ def encode_bytes(data: bytes) -> bytes:
 
 
 def _zstd_decode(b: bytes) -> bytes:
+    """The decompressed content of zstd data (one frame or several, with or without a content size)."""
     # decompressobj handles frames with or without a content size, and
     # several frames one after another.
     out = []

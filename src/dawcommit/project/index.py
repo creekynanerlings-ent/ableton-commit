@@ -21,6 +21,15 @@ MAGIC = b"R3V-INDEX-1\n"
 
 @dataclass(frozen=True)
 class Entry:
+    """What the index remembers about one file, to tell whether it changed.
+
+    Attributes:
+        size: Its size when it was hashed.
+        mtime: Its modification time then, in nanoseconds.
+        hash: The SHA-256 of its content (hex).
+        obj_size: The size of the object ``hash`` names, when it differs from
+            ``size`` (the file was rewritten on checkout); 0 for the same.
+    """
     size: int
     mtime: int  # nanoseconds
     hash: str
@@ -29,10 +38,12 @@ class Entry:
     obj_size: int = 0
 
     def object_size(self) -> int:
+        """The size of the object the hash names."""
         return self.obj_size or self.size
 
 
 def _uvarint(n: int) -> bytes:
+    """An unsigned integer as Go's ``binary.PutUvarint`` writes it."""
     out = bytearray()
     while n >= 0x80:
         out.append((n & 0x7F) | 0x80)
@@ -42,11 +53,24 @@ def _uvarint(n: int) -> bytes:
 
 
 def _varint(n: int) -> bytes:
+    """A signed integer as Go's ``binary.PutVarint`` writes it (zig-zag)."""
     # Go's zig-zag encoding.
     return _uvarint((n << 1) ^ (n >> 63) if n < 0 else n << 1)
 
 
 def _read_uvarint(b: bytes, i: int) -> tuple[int, int]:
+    """Reads an unsigned varint.
+
+    Args:
+        b: The data.
+        i: Where it starts.
+
+    Returns:
+        The value, and where the next one starts.
+
+    Raises:
+        ValueError: The data ends in the middle, or the value is too big.
+    """
     x = shift = 0
     while True:
         if i >= len(b) or shift > 63:
@@ -60,6 +84,18 @@ def _read_uvarint(b: bytes, i: int) -> tuple[int, int]:
 
 
 def _read_varint(b: bytes, i: int) -> tuple[int, int]:
+    """Reads a signed (zig-zag) varint.
+
+    Args:
+        b: The data.
+        i: Where it starts.
+
+    Returns:
+        The value, and where the next one starts.
+
+    Raises:
+        ValueError: The data ends in the middle, or the value is too big.
+    """
     ux, i = _read_uvarint(b, i)
     x = ux >> 1
     if ux & 1:
@@ -68,6 +104,14 @@ def _read_varint(b: bytes, i: int) -> tuple[int, int]:
 
 
 def encode(entries: dict[str, Entry]) -> bytes:
+    """The index file's bytes.
+
+    Args:
+        entries: The entries, by path.
+
+    Returns:
+        MAGIC, then each entry (an entry whose hash isn't a SHA-256 is left out).
+    """
     out = bytearray(MAGIC)
     for rel, e in entries.items():
         try:
@@ -82,6 +126,17 @@ def encode(entries: dict[str, Entry]) -> bytes:
 
 
 def decode(data: bytes) -> dict[str, Entry]:
+    """The entries in an index file.
+
+    Args:
+        data: The file's bytes.
+
+    Returns:
+        The entries, by path.
+
+    Raises:
+        ValueError: The file is damaged.
+    """
     if not data.startswith(MAGIC):
         raise ValueError("damaged index")
     out: dict[str, Entry] = {}
@@ -103,6 +158,14 @@ def decode(data: bytes) -> dict[str, Entry]:
 
 
 class Index:
+    """The index: what each working file was the last time it was hashed, so
+    unchanged files aren't hashed again.
+
+    Attributes:
+        path: The index file.
+        entries: The entries, by path.
+        dirty: The entries changed since the file was read.
+    """
     def __init__(self, path: str) -> None:
         self.path = path
         self.entries: dict[str, Entry] = {}
@@ -110,6 +173,14 @@ class Index:
 
     @classmethod
     def load(cls, dir: str) -> Index:
+        """The index kept in a folder (empty when it's missing or damaged).
+
+        Args:
+            dir: The ``.r3v`` folder.
+
+        Returns:
+            The index.
+        """
         ix = cls(os.path.join(dir, INDEX_FILE))
         try:
             with open(ix.path, "rb") as f:
@@ -119,6 +190,7 @@ class Index:
         return ix
 
     def save(self) -> None:
+        """Writes the index, when it changed."""
         if not self.dirty:
             return
         write_atomic(self.path, encode(self.entries))
@@ -132,6 +204,7 @@ class Index:
         self.dirty = True
 
     def forget(self, rel: str) -> None:
+        """Forgets a file, so it's hashed again next time."""
         if self.entries.pop(rel, None) is not None:
             self.dirty = True
 

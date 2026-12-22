@@ -29,6 +29,7 @@ class Side:
     text: str
 
     def to_json(self) -> dict:
+        """The side as JSON, as the app reads it."""
         return {"start": self.start, "count": self.count, "text": self.text}
 
 
@@ -93,10 +94,12 @@ def merge(base: bytes, ours: bytes, theirs: bytes) -> tuple[bytes | None, bool]:
 
 
 def _decode(b: bytes) -> str:
+    """Bytes as text (bytes that aren't UTF-8 kept as surrogates)."""
     return b.decode("utf-8", "surrogateescape")
 
 
 def _encode(s: str) -> bytes:
+    """Text back as bytes (surrogates back as the bytes they stood for)."""
     return s.encode("utf-8", "surrogateescape")
 
 
@@ -168,6 +171,15 @@ def _added(ls: list[str]) -> str:
 
 
 def _side(ls: list[str], at: int) -> Side:
+    """One side of a conflict hunk.
+
+    Args:
+        ls: Its lines.
+        at: Where they start (0-based).
+
+    Returns:
+        The side: its first line (1-based), how many lines, and their text.
+    """
     n = len(ls)
     if n > 0 and ls[-1] == "":  # (what follows a file's last newline)
         n -= 1

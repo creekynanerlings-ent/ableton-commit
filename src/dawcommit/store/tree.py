@@ -22,6 +22,7 @@ class TreeEntry:
 
 
 def _go_key(s: str) -> bytes:
+    """A string's sort key as Go sorts strings: by its UTF-8 bytes."""
     # Go sorts strings by their UTF-8 bytes.
     return s.encode("utf-8", "surrogateescape")
 
@@ -69,6 +70,7 @@ def parse_tree(hash: str, data: bytes) -> list[TreeEntry]:
 
 
 def _is_size(s: str) -> bool:
+    """Whether a string is a size Go's ``strconv.ParseInt`` takes: a non-negative 64-bit integer."""
     # strconv.ParseInt(s, 10, 64) and >= 0: an optional sign, then digits.
     body = s[1:] if s[:1] in "+-" else s
     if not body.isascii() or not body.isdigit():

@@ -16,6 +16,16 @@ from .session import Session
 
 
 def _status_result(r: Repo, changes) -> dict:
+    """The JSON result of ``dcm status``.
+
+    Args:
+        r: The repository.
+        changes: The changes since the version the project is on.
+
+    Returns:
+        The project, branch, version, the changes, files in use and parked
+        changes.
+    """
     res = {"project": r.config.name, "branch": r.branch_name(), "version": r.head(),
            "on_older_version": r.on_older_version()}
     if r.on_older_version():
@@ -42,6 +52,15 @@ def _with_live(r: Repo, c) -> dict:
 
 
 def cmd_status(args, out: o.Out) -> int:
+    """``dcm status``: what changed since the version the project is on.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     with Session(args, out, False, "status") as r:
         changes = r.status(read_only=bool(out.extra.get("busy")))
         res = _status_result(r, changes)
@@ -65,6 +84,15 @@ def cmd_status(args, out: o.Out) -> int:
 
 
 def cmd_diff(args, out: o.Out) -> int:
+    """``dcm diff``: what changed in each file, since the last version or between two.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     from ..project.merging import file_changes
 
     with Session(args, out, False, "diff") as r:
@@ -130,6 +158,14 @@ def cmd_diff(args, out: o.Out) -> int:
 
 
 def _as_text(b: bytes) -> str | None:
+    """Bytes as text, when they look like a text file.
+
+    Args:
+        b: A file's content.
+
+    Returns:
+        The text, or None for binary content, over 1 MiB, or not UTF-8.
+    """
     if b"\0" in b or len(b) > 1 << 20:
         return None
     try:
@@ -139,10 +175,20 @@ def _as_text(b: bytes) -> str | None:
 
 
 def not_connected() -> dict:
+    """The warning that the project is on no team, so its versions stay on this computer."""
     return {"code": "not_connected", "reason": "the project is on no team: its versions stay on this computer"}
 
 
 def cmd_log(args, out: o.Out) -> int:
+    """``dcm log``: the versions, newest first (of a branch, all branches, or one file).
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     if args.file:
         return _file_log(args, out)
     with Session(args, out, False, "log") as r:
@@ -185,6 +231,15 @@ def cmd_log(args, out: o.Out) -> int:
 
 
 def _file_log(args, out: o.Out) -> int:
+    """``dcm log --file``: the versions that added, changed, moved or deleted one file.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     with Session(args, out, False, "log") as r:
         path = args.file.replace(os.sep, "/").strip("/")
         if os.path.isabs(args.file):
@@ -212,6 +267,15 @@ def _file_log(args, out: o.Out) -> int:
 
 
 def cmd_show(args, out: o.Out) -> int:
+    """``dcm show``: what a version changed, file by file.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     with Session(args, out, False, "show") as r:
         m = r.load(r.resolve(args.ref))
         changes = r.version_changes(m.id)
@@ -230,6 +294,15 @@ def cmd_show(args, out: o.Out) -> int:
 
 
 def cmd_check(args, out: o.Out) -> int:
+    """``dcm check``: the project check (its sets, their plugins, and where the samples are).
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     from ..project.inventory import inventory
 
     with Session(args, out, False, "check") as r:
@@ -255,6 +328,18 @@ def cmd_check(args, out: o.Out) -> int:
 
 
 def cmd_verify(args, out: o.Out) -> int:
+    """``dcm verify``: checks the history kept on this computer.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+
+    Raises:
+        CLIError: The check found problems.
+    """
     from ..project.verify import verify
 
     with Session(args, out, False, "verify") as r:

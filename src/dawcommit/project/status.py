@@ -29,6 +29,7 @@ MAX_SIMILAR_WORK = 2500
 class StatusMixin:
     # --- status ---
 
+    """The Repo's status: what changed in the working files, moves and Live Set diffs included."""
     def status(self: Repo, read_only: bool = False) -> list[Change]:
         """The working files compared with HEAD."""
         ix = self.load_index()
@@ -38,6 +39,15 @@ class StatusMixin:
         return self.compare(files)[0]
 
     def compare(self: Repo, files: list[FileEntry]) -> tuple[list[Change], dict[str, FileEntry]]:
+        """Compares working files with the version the project is on.
+
+        Args:
+            files: The working files.
+
+        Returns:
+            The changes (added, modified, deleted, untracked, renamed), sorted by
+            path, and the version's files by path.
+        """
         head = self.load(self.head()).file_map() if self.head() else {}
         out: list[Change] = []
         seen = set()
@@ -87,6 +97,14 @@ class StatusMixin:
         return out
 
     def stored_content(self: Repo, f: FileEntry) -> bytes | None:
+        """A stored file's content, for telling moves by similar content.
+
+        Args:
+            f: The file's entry in a version.
+
+        Returns:
+            Up to MAX_SIMILAR_SIZE + 1 bytes of it, or None when it isn't here.
+        """
         p = self.local_copy(f.hash)
         if not p:
             return None
@@ -97,6 +115,14 @@ class StatusMixin:
             return None
 
     def working_content(self: Repo, f: FileEntry) -> bytes | None:
+        """A working file's content, for telling moves by similar content.
+
+        Args:
+            f: The file's entry.
+
+        Returns:
+            Up to MAX_SIMILAR_SIZE + 1 bytes of it, or None when it can't be read.
+        """
         try:
             with open(self.abs(f.path), "rb") as fh:
                 return fh.read(MAX_SIMILAR_SIZE + 1)
@@ -104,6 +130,16 @@ class StatusMixin:
             return None
 
     def renames_between(self: Repo, a: Manifest, b: Manifest) -> list[Renamed]:
+        """The files moved between two versions.
+
+        Args:
+            a: The older version.
+            b: The newer version.
+
+        Returns:
+            The moves: a file gone from ``a`` paired with one new in ``b`` with the
+            same or similar content.
+        """
         af, bf = a.file_map(), b.file_map()
         gone = [f for f in a.files or [] if f.path not in bf]
         added = [f for f in b.files or [] if f.path not in af]
@@ -121,6 +157,15 @@ class StatusMixin:
         return set_diff(old, cur)
 
     def stored_set_diff(self: Repo, old_hash: str, new_hash: str) -> SetDiff | None:
+        """What changed between two stored Live Sets.
+
+        Args:
+            old_hash: The older set's hash.
+            new_hash: The newer set's hash.
+
+        Returns:
+            The set diff, or None when either set isn't here or can't be read.
+        """
         try:
             old, new = LiveSet.from_gzip(self.read_object(old_hash)), LiveSet.from_gzip(self.read_object(new_hash))
         except (*UNREADABLE, R3VError):  # (a version from a team: its set isn't here)
@@ -130,18 +175,27 @@ class StatusMixin:
 
 @dataclass
 class Renamed:
+    """A file moved.
+
+    Attributes:
+        from_: Where it was.
+        to: Where it is.
+        same: Its content is the same (else: similar text).
+    """
     from_: str
     to: str
     same: bool  # same content (else: similar text)
 
 
 def _ext(p: str) -> str:
+    """A path's extension, with the dot ("" when none)."""
     base = p.rsplit("/", 1)[-1]
     i = base.rfind(".")
     return base[i:] if i >= 0 else ""
 
 
 def _base(p: str) -> str:
+    """A path's last part (the file's name)."""
     return p.rsplit("/", 1)[-1]
 
 

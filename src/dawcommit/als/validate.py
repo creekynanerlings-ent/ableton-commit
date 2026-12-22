@@ -37,10 +37,22 @@ def repr_strings(xs: list[str]) -> str:
 
 
 def repr_ints(xs: list[int]) -> str:
+    """A list of ints as Python's repr writes it (as R3V's messages show them)."""
     return "[" + ", ".join(str(x) for x in xs) + "]"
 
 
 def validate(s: LiveSet) -> list[str]:
+    """Checks that Live can load a set: the problems a merge could leave behind.
+
+    Args:
+        s: The set.
+
+    Returns:
+        The problems found, for people (empty when there are none): duplicate
+        pointee or track ids, NextPointeeId not past every pointee id, dangling
+        automation references, return tracks not last, tracks outside their
+        group.
+    """
     issues: list[str] = []
     add = issues.append
 

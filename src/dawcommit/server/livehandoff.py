@@ -52,12 +52,22 @@ ACTIVE = ("closing", "working", "reopening")
 
 
 class HandOffError(Exception):
+    """A hand-off that can't start or can't go on.
+
+    Attributes:
+        code: The error code for the page (``usage``, ``project_busy``, ...).
+    """
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
 
 
 def _need(b: dict, k: str) -> str:
+    """A required string field of a request body.
+
+    Raises:
+        HandOffError: It's missing or empty.
+    """
     v = b.get(k)
     if not isinstance(v, str) or not v:
         raise HandOffError("usage", f"{k} is required")
@@ -65,6 +75,7 @@ def _need(b: dict, k: str) -> str:
 
 
 def _resolutions(b: dict) -> list[str]:
+    """The ``--strategy`` and ``--resolve`` arguments from a request body."""
     out: list[str] = []
     if b.get("strategy"):
         out += ["--strategy", str(b["strategy"])]
@@ -75,6 +86,19 @@ def _resolutions(b: dict) -> list[str]:
 
 @dataclass
 class Job:
+    """One action handed over to Live: Live closes the set, the action runs, Live reopens it.
+
+    Attributes:
+        project: The project folder.
+        action: What the page asked for (``switch``, ``merge``, ...).
+        argv: The ``dcm`` command it runs.
+        state: ``closing``, ``working``, ``reopening``, ``done``, ``failed`` or
+            ``cancelled``.
+        set: The project's set Live had open.
+        result: The command's JSON, once it ran.
+        message: What to tell the person, if anything.
+        seen: The page has shown the outcome.
+    """
     project: str
     action: str
     argv: list[str]
@@ -86,6 +110,7 @@ class Job:
     stop: threading.Event = field(default_factory=threading.Event)
 
     def public(self) -> dict:
+        """The job's state as the page reads it (GET /api/live-action)."""
         return {"action": self.action, "state": self.state, "set": self.set, "message": self.message,
                 "ok": self.state == "done" and bool(self.result and self.result.get("ok")),
                 "result": self.result}
@@ -107,6 +132,20 @@ class HandOffs:
         self.lock = threading.Lock()
 
     def start(self, project: str, action: str, body: dict) -> Job:
+        """Starts handing an action over to Live, in a thread.
+
+        Args:
+            project: The project folder.
+            action: One of ACTIONS.
+            body: The request's fields for that action.
+
+        Returns:
+            The job (state ``closing``).
+
+        Raises:
+            HandOffError: The action is unknown or a field is missing, or a
+                hand-off of this project is already running.
+        """
         if action not in ACTIONS:
             raise HandOffError("usage", f"unknown action {action!r}")
         argv = ACTIONS[action](body)
@@ -119,15 +158,19 @@ class HandOffs:
         return job
 
     def opener(self, path: str) -> None:
+        """Opens a set in the running Live (tests swap it out)."""
         (self._opener or open_in_live)(path)
 
     def placeholder(self) -> str:
+        """The path of the blank placeholder set, made if needed (tests swap it out)."""
         return (self._placeholder or make_placeholder)()
 
     def get(self, project: str) -> Job | None:
+        """The project's latest hand-off, or None."""
         return self.jobs.get(project)
 
     def seen(self, project: str) -> None:
+        """Marks a finished hand-off's outcome as shown on the page."""
         j = self.jobs.get(project)
         if j and j.state not in ACTIVE:
             j.seen = True
@@ -143,6 +186,7 @@ class HandOffs:
     # --- the hand-off ---
 
     def _go(self, job: Job) -> None:
+        """Runs a hand-off's steps; any error fails the job with its message."""
         try:
             self._steps(job)
         except HandOffError as e:
@@ -151,6 +195,16 @@ class HandOffs:
             job.state, job.message = "failed", f"{type(e).__name__}: {e}"
 
     def _steps(self, job: Job) -> None:
+        """The hand-off's steps (see the module docstring).
+
+        Opens the placeholder so Live closes the project's set, waits for that and
+        for the files to settle, puts back sets Live only re-saved, runs the
+        command, then opens the set again. If Live keeps the set open (Cancel), the
+        job is cancelled and nothing changes.
+
+        Args:
+            job: The job; its state and outcome are set as it goes.
+        """
         root = job.project
         job.set = livecheck.open_set(root)
         if job.set == "?":

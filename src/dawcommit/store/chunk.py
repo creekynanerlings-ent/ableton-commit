@@ -125,6 +125,7 @@ class List:
     pieces: list[Piece] = field(default_factory=list)
 
     def size(self) -> int:
+        """The file's size: the sum of its pieces' sizes."""
         return sum(p.size for p in self.pieces)
 
     def hashes(self) -> list[str]:

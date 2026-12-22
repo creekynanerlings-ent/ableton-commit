@@ -48,6 +48,16 @@ def keeps_id(tag: str) -> bool:
 
 
 def _feed(root: Node, parts: list[str], skip: frozenset[str]) -> None:
+    """Adds an element's content, as text pieces, to a fingerprint's parts.
+
+    View state (NOISE_ELEMENTS, NOISE_ATTRS) and ids that are only positions
+    are left out.
+
+    Args:
+        root: The element.
+        parts: Where the pieces go.
+        skip: More element tags to leave out.
+    """
     # Iterative (sets nest deep): ("open", node) and ("close", None) steps.
     stack: list[Node | None] = [root]
     while stack:

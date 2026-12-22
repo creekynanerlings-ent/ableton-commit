@@ -47,6 +47,21 @@ NONE = ""
 
 @dataclass
 class Conflict:
+    """A merge unit both sides changed differently, and how it was settled.
+
+    Attributes:
+        key: Identifies the unit, stable for the same inputs: ``track:<id>``,
+            ``placement:<id>``, ``send:<track>:<return>``, ``section:<name>``,
+            ``order``, or ``track:<id>/<setting>`` for one setting. Pass it back
+            in resolutions to decide this conflict.
+        unit: The unit, for people (a track's name, a section).
+        description: What both sides did.
+        resolution: The side taken: ``ours``, ``theirs`` or ``both``.
+        unresolved: The strategy for this conflict was ``fail``.
+        setting: For one setting inside a track: which (e.g. ``Mixer › Volume``).
+        ours_value: That setting's value on our side, for people.
+        theirs_value: That setting's value on their side, for people.
+    """
     # Identifies the merge unit, stable for the same inputs: "track:<id>",
     # "placement:<id>", "send:<track>:<return>", "section:<name>" or
     # "order". Pass it back in resolutions to decide this conflict.
@@ -64,12 +79,26 @@ class Conflict:
 
 @dataclass
 class Result:
+    """What a merge made.
+
+    Attributes:
+        merged: The merged Live Set.
+        log: One line per decision taken, for the report.
+        conflicts: Every unit both sides changed, with its resolution.
+        issues: Problems ``validate`` found in the merged set (empty when Live
+            can load it).
+    """
     merged: LiveSet
     log: list[str] = field(default_factory=list)
     conflicts: list[Conflict] = field(default_factory=list)
     issues: list[str] = field(default_factory=list)
 
     def report(self) -> str:
+        """The merge's log, conflicts and validation issues as indented text.
+
+        Returns:
+            The report, or ``(nothing to merge)`` when there was nothing to do.
+        """
         lines = ["  " + l for l in self.log] or ["  (nothing to merge)"]
         if self.conflicts:
             lines.append(f"\n{len(self.conflicts)} conflict(s):")
@@ -99,6 +128,17 @@ def merge(base: LiveSet, ours: LiveSet, theirs: LiveSet, strategy: str,
 
 
 def three_way(fb: str, fo: str, ft: str) -> str:
+    """Which side wins for one unit, from its fingerprints.
+
+    Args:
+        fb: The unit's fingerprint in the base (the common ancestor).
+        fo: Its fingerprint in ours.
+        ft: Its fingerprint in theirs.
+
+    Returns:
+        ``ours`` when theirs didn't change it (or both made the same change),
+        ``theirs`` when only theirs changed it, else ``conflict``.
+    """
     if fo == ft or ft == fb:
         return "ours"
     if fo == fb:
@@ -107,6 +147,14 @@ def three_way(fb: str, fo: str, ft: str) -> str:
 
 
 def _placement_fp(e: Node) -> str:
+    """A track's placement as one fingerprint: its group and its output routing.
+
+    Args:
+        e: The track's element.
+
+    Returns:
+        The fingerprints of PLACEMENT_PATHS, joined.
+    """
     return "|".join(fingerprint(e.find(p)) for p in PLACEMENT_PATHS)
 
 
@@ -138,10 +186,24 @@ def retail(parent: Node) -> None:
 
 
 def _only(ident: dict[str, str], side: str) -> bool:
+    """Whether a merged track came from one side only.
+
+    Args:
+        ident: The track's id on each side it exists on.
+        side: ``base``, ``ours`` or ``theirs``.
+
+    Returns:
+        True when the track exists on that side and no other.
+    """
     return side in ident and len(ident) == 1
 
 
 class _Merger:
+    """One three-way merge of Live Sets; ``run`` does it, unit by unit.
+
+    The merged set starts as a copy of ours; units theirs changed are copied in,
+    then the result is repaired so Live can load it (see the module docstring).
+    """
     def __init__(self, base: LiveSet, ours: LiveSet, theirs: LiveSet, strategy: str,
                  resolutions: dict[str, str]) -> None:
         self.base, self.ours, self.theirs = base, ours, theirs
@@ -173,9 +235,18 @@ class _Merger:
     # --- helpers ---
 
     def log(self, msg: str) -> None:
+        """Adds a line to the merge's log."""
         self.result.log.append(msg)
 
     def conflict(self, key: str, unit: str, description: str, resolution: str) -> None:
+        """Records a conflict and the resolution it got.
+
+        Args:
+            key: The unit's conflict key.
+            unit: The unit, for people.
+            description: What both sides did.
+            resolution: The side taken.
+        """
         self.result.conflicts.append(Conflict(key, unit, description, resolution, self.choice(key) == "fail"))
 
     def choice(self, key: str) -> str:
@@ -187,17 +258,49 @@ class _Merger:
         return "theirs" if self.choice(key) == "theirs" else "ours"
 
     def import_node(self, e: Node) -> Node:
+        """A copy of a node from theirs, marked as imported.
+
+        Imported nodes' pointee ids give way to ours' when they collide.
+
+        Args:
+            e: The node to copy (and every node under it).
+
+        Returns:
+            The copy.
+        """
         c = e.clone()
         self.imported.update(c.iter())
         return c
 
     def set_ident(self, e: Node, ident: dict[str, str]) -> None:
+        """Records which track on each side a merged track element stands for.
+
+        Args:
+            e: The merged track's element.
+            ident: Side to track id.
+        """
         self.idents[e] = ident  # a dict keeps the first insertion's place
 
     def pop_ident(self, e: Node) -> dict[str, str] | None:
+        """Forgets a merged track element's sides.
+
+        Args:
+            e: The merged track's element.
+
+        Returns:
+            Its side-to-id map, or None when it had none.
+        """
         return self.idents.pop(e, None)
 
     def ident_of(self, t: Track) -> dict[str, str]:
+        """Which track on each side a track stands for.
+
+        Args:
+            t: A track of the merged set (or of a side).
+
+        Returns:
+            Side to track id.
+        """
         if t.elem in self.idents:
             return self.idents[t.elem]
         return self.ident_for(t.id)
@@ -225,6 +328,15 @@ class _Merger:
         return fp
 
     def track(self, side: str, id: str) -> Track | None:
+        """A side's track by id.
+
+        Args:
+            side: ``base``, ``ours`` or ``theirs``.
+            id: The track's id on that side.
+
+        Returns:
+            The track, or None when that side has no such track.
+        """
         return self.by_id[side].get(id)
 
     def ident_for(self, tid: str) -> dict[str, str]:
@@ -241,6 +353,7 @@ class _Merger:
         return ident
 
     def new_track_id(self) -> str:
+        """A track id no side uses yet (for theirs' new tracks whose id ours took)."""
         id = str(self.next_track_id)
         self.next_track_id += 1
         return id
@@ -248,6 +361,12 @@ class _Merger:
     # --- steps ---
 
     def merge_globals(self) -> None:
+        """Merges the set-wide sections (main track, transport, locators, scenes, grooves).
+
+        Each section is taken whole from the side that changed it; a section both
+        changed is a conflict. Pre/post send settings are skipped here: they're
+        rebuilt with the sends.
+        """
         for sec in GLOBAL_SECTIONS:
             if sec.name == "sends_pre":
                 continue  # rebuilt from the merged return tracks
@@ -270,6 +389,13 @@ class _Merger:
                     _replace_at(ls, a, self.import_node(b))
 
     def merge_tracks(self) -> None:
+        """Merges the tracks: added, deleted and changed on either side.
+
+        A track both sides changed is merged setting by setting (DeepMerger) when it
+        can be, else it's a conflict on the whole track; a track one side deleted
+        and the other changed is a conflict too. Theirs' new tracks whose id ours
+        also used get a fresh id.
+        """
         tracks_elem = self.merged.tracks_elem()
         merged_by_id: dict[str, Node] = {}
         t: Track | None  # (a track of one side; below, of each side in turn)
@@ -555,6 +681,10 @@ class _Merger:
         retail(tracks_elem)
 
     def rebuild_sends(self) -> None:
+        """Rebuilds every track's sends to match the merged return tracks.
+
+        Each (track, return) send is merged on its own, three-way.
+        """
         returns = [t for t in self.merged.tracks() if t.kind == "ReturnTrack"]
         side_returns = {name: [t.id for t in s.tracks() if t.kind == "ReturnTrack"] for name, s in self.sides.items()}
 
@@ -636,6 +766,11 @@ class _Merger:
         retail(sends_pre)
 
     def fit_clip_slots(self) -> None:
+        """Makes every track's clip slots match the merged scenes.
+
+        Missing slots are added empty, empty extra ones dropped, and slots
+        renumbered; a track with clips in scenes that no longer exist is logged.
+        """
         scenes = self.merged.scene_count()
         empty = group_slot = None
         for s in (self.merged, self.ours, self.theirs, self.base):
@@ -678,6 +813,11 @@ class _Merger:
                 retail(slots)
 
     def renumber_pointees(self) -> None:
+        """Gives imported pointees whose id ours already uses a fresh id.
+
+        Automation and modulation references inside the same unit follow the new
+        ids, and NextPointeeId is moved past the highest one used.
+        """
         all_ = self.merged.pointee_elements()
         used: set[str] = set()
         next_id = max(self.ours.next_pointee_id() - 1, self.theirs.next_pointee_id() - 1)
@@ -719,6 +859,7 @@ class _Merger:
         self.merged.set_next_pointee_id(next_id)
 
     def drop_dangling_envelopes(self) -> None:
+        """Drops automation envelopes whose target parameter is no longer in their unit."""
         for u in units(self.merged):
             local = local_pointee_ids(u)
             for parent in u.iter():
@@ -730,6 +871,12 @@ class _Merger:
                         self.log(f"{u.tag} {u.attr('Id')}: dropped automation for a removed parameter")
 
     def run(self) -> None:
+        """Merges every unit, repairs the result, and validates it.
+
+        The steps, in order: set-wide sections, tracks, placement, references,
+        track order, sends, clip slots, pointee ids, dangling automation; then
+        ``validate`` fills the result's issues.
+        """
         self.merge_globals()
         self.merge_tracks()
         self.merge_placement()
@@ -743,11 +890,21 @@ class _Merger:
 
 
 def _empty_slot(cs: Node) -> bool:
+    """Whether a clip slot holds no clip."""
     v = cs.find("ClipSlot/Value")
     return v is not None and not v.children
 
 
 def _node_index(xs: list[Node], x: Node) -> int:
+    """The position of a node in a list, by identity (not equality).
+
+    Args:
+        xs: The list.
+        x: The node to find.
+
+    Returns:
+        Its index, or -1 when it isn't there.
+    """
     for i, v in enumerate(xs):
         if v is x:
             return i
