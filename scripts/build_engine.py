@@ -27,7 +27,7 @@ def build() -> str:
         sys.executable, "-m", "PyInstaller", os.path.join(ROOT, "scripts", "acm_entry.py"),
         "--name", "acm", "--onedir", "--noconfirm", "--clean", "--console", "--log-level", "WARN",
         "--distpath", OUT, "--workpath", work, "--specpath", work,
-        "--collect-data", "abletoncommit",  # the app's page, the device files
+        "--collect-data", "abletoncommit",  # the app's page
         "--collect-submodules", "abletoncommit",
         "--exclude-module", "tkinter", "--exclude-module", "PyInstaller",
     ], check=True, cwd=ROOT)

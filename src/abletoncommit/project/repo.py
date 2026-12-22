@@ -32,15 +32,19 @@ from datetime import datetime, timezone
 
 from .. import gojson
 from ..als.als import LiveSet
-from ..diff.diff import SetDiff, diff as set_diff
-from ..diff.textdiff import diff as text_diff, split as text_split
+from ..diff.diff import SetDiff
+from ..diff.diff import diff as set_diff
+from ..diff.textdiff import diff as text_diff
+from ..diff.textdiff import split as text_split
 from ..platform import flock
 from ..store import manifest as mf
 from ..store.manifest import FileEntry, Manifest
-from ..store.store import Store, copy_atomic, hash_file, remove as store_remove, write_atomic
+from ..store.store import Store, copy_atomic, hash_file, write_atomic
+from ..store.store import remove as store_remove
 from ..store.tree import build_trees, flatten, parse_tree
 from .index import Entry, Index
-from .rules import FILE_NAME as RULES_FILE, Profile, ProfileError, looks_like_project
+from .rules import FILE_NAME as RULES_FILE
+from .rules import Profile, ProfileError, looks_like_project
 
 META_DIR = ".r3v"
 
@@ -399,9 +403,15 @@ class _Base:
 
     def check_profile(self) -> None:
         """A broken .r3v.yaml refuses commits (status still shows changes)."""
-        self.rules()
+        from .. import R3V_COMPATIBLE
+
+        p = self.rules()
         if self._profile_err is not None:
             raise BadRules(str(self._profile_err))
+        v = p.needs_newer(R3V_COMPATIBLE)
+        if v:
+            raise BadRules(f"this project's .r3v.yaml needs R3V {v} or later; "
+                           f"Ableton Commit reads R3V {R3V_COMPATIBLE}'s: update Ableton Commit first")
 
     # --- HEAD, branch ---
 
@@ -847,7 +857,7 @@ class _Base:
         rehashed: dict[str, FileEntry] = {}
         if to_store:
             with concurrent.futures.ThreadPoolExecutor(max_workers=min(HASH_WORKERS, len(to_store))) as pool:
-                for f, (h, n) in zip(to_store, pool.map(lambda f: self.store_file(self.abs(f.path)), to_store)):
+                for f, (h, n) in zip(to_store, pool.map(lambda f: self.store_file(self.abs(f.path)), to_store), strict=True):
                     rehashed[f.path] = FileEntry(f.path, h, n)
         for lst in (files, working):
             for i, f in enumerate(lst):

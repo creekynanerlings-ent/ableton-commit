@@ -21,6 +21,7 @@ export interface Change {
   edited?: boolean
   set_changes?: string[] // a Live Set's tracks, devices, clips changed, one line each
   weight?: Weight
+  live?: string // a set: the Live that last saved it ("Ableton Live 12.4.17")
 }
 
 export interface Parked {
@@ -151,4 +152,63 @@ export interface HandOff {
   message: string
   ok: boolean
   result: { ok: boolean; result?: any; error?: { message: string } } | null
+}
+
+/** acm backup: just the set(s) in the project's vc-backups folder, or a
+ * project of its own next to this one with every sample copied in. */
+export interface BackupResult {
+  kind: 'save' | 'collect'
+  version: string
+  files: string[] // absolute paths of the sets written
+  folder?: string // collect: the copy's folder
+}
+
+/** What a backup with every sample copies. */
+export interface BackupSize {
+  version: string
+  files: number
+  samples: number
+  bytes: number
+}
+
+/** A backup with every sample, copying in the background. */
+export interface BackupJob {
+  ref: string
+  state: 'copying' | 'done' | 'failed' | 'stopped'
+  folder: string
+  done: number
+  total: number
+  samples: number
+  message: string
+  result: BackupResult | null
+}
+
+/** What one version changed, file by file (acm show). */
+export interface Shown {
+  version: Version
+  changes: Change[]
+}
+
+/** A version that changed a file (acm log --file), newest first. */
+export interface FileVersion {
+  version: Version
+  status: 'added' | 'modified' | 'deleted' | 'renamed'
+  path: string // where the file was in that version
+  from?: string // renamed: where it was before
+}
+
+/** The project check (acm check): R3V's Inventory. */
+export interface ProjectCheck {
+  files: number
+  bytes: number
+  ignored: number // left out by the rules (Live's .asd files, caches)
+  ignored_bytes: number
+  sets: { path: string; version: string; creator: string; error: string; plugins: { name: string; format: string }[] }[]
+  samples: {
+    in_project: number
+    pack_refs: number
+    packs: string[]
+    missing: string[]
+    external: { path: string; size: number }[]
+  }
 }

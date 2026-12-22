@@ -7,7 +7,6 @@ import pytest
 
 from abletoncommit.als.als import LiveSet
 from abletoncommit.project import MergeConflict, MergeOptions, NothingToUndo, OlderVersion, R3VError, TouchedChanges
-
 from abletoncommit.project.verify import verify
 
 from ...conftest import assert_clean, read, write

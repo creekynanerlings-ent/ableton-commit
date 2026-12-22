@@ -22,14 +22,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from ..als.als import LiveSet, Track
+from ..als.als import LiveSet, Track, is_pointee_tag
 from ..als.fingerprint import fingerprint
-from .deep import DeepMerger, ValueConflict
 from ..als.validate import ROUTING_TRACK_RE, local_pointee_ids, units, validate
 from ..als.xmltree import Node
 from ..diff.diff import GLOBAL_SECTIONS, section_elems, section_fingerprint
 from ..goconv import atoi, trim_space
-from ..als.als import is_pointee_tag
+from .deep import DeepMerger, ValueConflict
 
 STRATEGIES = ("fail", "ours", "theirs", "both")
 
@@ -263,7 +262,7 @@ class _Merger:
             if decision == "theirs":
                 ls = self.merged.live_set()
                 mine, their = section_elems(self.merged, sec), section_elems(self.theirs, sec)
-                for a, b in zip(mine, their):
+                for a, b in zip(mine, their, strict=False):
                     _replace_at(ls, a, self.import_node(b))
 
     def merge_tracks(self) -> None:

@@ -348,3 +348,115 @@ def test_undo_nothing_left(proj):
     assert code == 1 and r["error"]["code"] == "nothing_to_undo"
     code, r = js("undo", a, "--preview", folder=proj)
     assert code == 0 and r["result"]["action"] == "nothing"
+
+
+def test_backup_save_and_collect(proj, tmp_path):
+    js("commit", "-m", "a", folder=proj)
+    code, r = js("backup", "HEAD", folder=proj)
+    assert code == 0 and r["result"]["kind"] == "save"
+    (f,) = r["result"]["files"]
+    assert f.startswith(os.path.join(proj, "vc-backups") + os.sep) and os.path.exists(f)
+    code, out, _ = run("backup", "main", folder=proj)
+    assert code == 0 and out.startswith("saved ") and out.strip().endswith(" 2.als")
+    out_dir = tmp_path / "collected"
+    code, r = js("backup", "HEAD", "--collect", "--out", str(out_dir), folder=proj)
+    assert code == 0 and r["result"]["kind"] == "collect" and r["result"]["folder"] == str(out_dir)
+    assert (out_dir / "Song.als").exists() and r["result"]["files"] == [str(out_dir / "Song.als")]
+    assert js("status", folder=proj)[1]["result"]["changes"] == []
+
+
+def test_export_is_backup_collect(proj, tmp_path):
+    js("commit", "-m", "a", folder=proj)
+    code, r = js("export", "HEAD", folder=proj)
+    assert code == 0 and r["command"] == "export" and r["result"]["kind"] == "collect"
+    first = r["result"]["folder"]
+    code, r = js("export", "HEAD", folder=proj)  # the same version again: a free name, not a failure
+    assert code == 0 and r["result"]["folder"] == first.removesuffix(" Project") + " 2 Project"
+    assert os.path.exists(os.path.join(r["result"]["folder"], "Song.als"))
+
+
+def test_show_lists_what_a_version_changed(proj):
+    js("commit", "-m", "a", folder=proj)
+    os.makedirs(os.path.join(proj, "Stems"))
+    shutil.move(os.path.join(proj, "Samples"), os.path.join(proj, "Stems", "Samples"))
+    write(proj, "notes.txt", "hi")
+    js("commit", "-m", "moved", folder=proj)
+    code, r = js("show", "HEAD", folder=proj)
+    assert code == 0 and r["result"]["version"]["message"] == "moved"
+    ch = {c["path"]: c for c in r["result"]["changes"]}
+    assert ch["notes.txt"]["status"] == "added"
+    moved = [c for c in ch.values() if c["status"] == "renamed"]
+    assert moved and all(c["from"].startswith("Samples/") and c["path"].startswith("Stems/Samples/") for c in moved)
+    assert not any(c["status"] == "deleted" for c in ch.values())  # (moves are paired, not delete + add)
+
+
+def test_log_file_follows_a_file_through_a_move(proj):
+    write(proj, "a.txt", "1")
+    js("commit", "-m", "one", folder=proj)
+    write(proj, "a.txt", "2")
+    js("commit", "-m", "two", folder=proj)
+    os.rename(os.path.join(proj, "a.txt"), os.path.join(proj, "b.txt"))
+    js("commit", "-m", "three", folder=proj)
+    code, r = js("log", "--file", "b.txt", folder=proj)
+    assert code == 0 and r["result"]["file"] == "b.txt"
+    h = r["result"]["history"]
+    assert [(e["status"], e["path"], e["version"]["message"]) for e in h] == [
+        ("renamed", "b.txt", "three"), ("modified", "a.txt", "two"), ("added", "a.txt", "one")]
+    assert h[0]["from"] == "a.txt"
+
+
+def test_keep_makes_an_older_version_the_latest(proj):
+    write(proj, "a.txt", "old")
+    js("commit", "-m", "old", folder=proj)
+    write(proj, "a.txt", "new")
+    js("commit", "-m", "new", folder=proj)
+    assert js("keep", "-m", "x", folder=proj)[1]["error"]["message"] == "the project is already on its latest version"
+    js("goto", "HEAD~1", folder=proj)
+    assert js("keep", folder=proj)[0] == 2  # a message is needed
+    code, r = js("keep", "-m", "back to old", folder=proj)
+    assert code == 0 and r["result"]["action"] == "local"
+    st = js("status", folder=proj)[1]["result"]
+    assert not st["on_older_version"] and st["changes"] == []
+    log = js("log", folder=proj)[1]["result"]["versions"]
+    assert [v["message"] for v in log[:3]] == ["back to old", "new", "old"]  # nothing lost
+    with open(os.path.join(proj, "a.txt")) as f:
+        assert f.read() == "old"
+
+
+def test_check_lists_sets_plugins_and_samples(proj):
+    write(proj, "Samples/kick.wav.asd", "analysis")  # (left out by the rules, file by file)
+    code, r = js("check", folder=proj)
+    assert code == 0
+    res = r["result"]
+    (s,) = res["sets"]
+    assert s["path"] == "Song.als" and s["creator"].startswith("Ableton Live ") and s["version"]
+    assert {"name": "Vital", "format": "VST3"} in s["plugins"]
+    sm = res["samples"]
+    assert sm["in_project"] >= 1 and sm["packs"] and sm["pack_refs"] >= len(sm["packs"])
+    assert res["files"] > 0 and res["ignored"] == 1 and res["ignored_bytes"] == len("analysis")
+    # A sample gone from the project is reported missing.
+    for d, _, fs in os.walk(os.path.join(proj, "Samples")):
+        for f in fs:
+            os.remove(os.path.join(d, f))
+    sm = js("check", folder=proj)[1]["result"]["samples"]
+    assert sm["missing"] and sm["in_project"] == 0
+    code, out, _ = run("check", folder=proj)
+    assert "plugin Vital (VST3)" in out and "missing:" in out
+
+
+def test_status_says_which_live_saved_a_set(proj):
+    js("commit", "-m", "a", folder=proj)
+    with open(os.path.join(proj, "Song.als"), "ab") as f:
+        f.write(b"")  # (unchanged content: no change)
+    shutil.copy(os.path.join(proj, "Song.als"), os.path.join(proj, "Other.als"))
+    (c,) = [c for c in js("status", folder=proj)[1]["result"]["changes"] if c["path"] == "Other.als"]
+    assert c["live"].startswith("Ableton Live 12")
+
+
+def test_rules_needing_a_newer_r3v_are_refused(proj):
+    write(proj, ".r3v.yaml", 'requires: "9.0"\n')
+    write(proj, "a.txt", "1")
+    code, r = js("commit", "-m", "a", folder=proj)
+    assert code != 0 and "needs R3V 9.0 or later" in r["error"]["message"]
+    write(proj, ".r3v.yaml", 'requires: "0.3"\n')
+    assert js("commit", "-m", "a", folder=proj)[0] == 0

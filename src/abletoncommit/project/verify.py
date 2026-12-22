@@ -17,11 +17,18 @@ def verify(r) -> dict:
         problems.append({"kind": kind, "id": id, "path": path, "detail": detail, "fixed": False, "how": ""})
 
     versions = r.stored_versions()
-    try:
-        in_history = {m.id for m in r.log()}
-    except Exception as e:  # a version in the history is missing or damaged
-        in_history = set()
-        problem("history", r.head(), "", str(e))
+    for id in (r.head(), r.config.tip):
+        if id and not r.has_snapshot(id):
+            problem("version", id, "", "the version the project is on is missing")
+    # This branch's history, as `log` lists it (a damaged version stops it
+    # where it is: reported below, with the versions).
+    in_history: set[str] = set()
+    for id in (r.latest(), r.head()):
+        if id:
+            try:
+                in_history |= r.ancestors(id)
+            except (OSError, ValueError):
+                pass
     trees: set[str] = set()
     needed: dict[str, str] = {}  # object hash -> a path that uses it
     for id in versions:
@@ -42,7 +49,7 @@ def verify(r) -> dict:
             needed.setdefault(e.hash, e.path)
     stored = r.store.list()
     local_bytes = 0
-    for h, size in stored.items():
+    for h in stored:
         got, n = hash_file(r.store.path(h))
         local_bytes += n
         if got != h:

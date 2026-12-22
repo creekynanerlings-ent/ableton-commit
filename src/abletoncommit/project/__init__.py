@@ -3,8 +3,19 @@ as R3V keeps them."""
 
 from .branches import BranchMixin, ConflictItem, MergeConflict, MergeOptions, NoBranch, ParkedHere, TouchedChanges
 from .checkout import CheckoutMixin, HistoryMixin
-from .repo import (Busy, Change, Dirty, FilesInUse, NothingToSnapshot, NotRepo, OlderVersion, R3VError,
-                   SwitchUnfinished, UnknownKind, _Base)
+from .repo import (
+    Busy,
+    Change,
+    Dirty,
+    FilesInUse,
+    NothingToSnapshot,
+    NotRepo,
+    OlderVersion,
+    R3VError,
+    SwitchUnfinished,
+    UnknownKind,
+    _Base,
+)
 from .undo import NothingToUndo, UndoMixin
 
 

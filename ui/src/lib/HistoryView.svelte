@@ -1,24 +1,39 @@
 <script lang="ts">
+  import BackupDialog from './BackupDialog.svelte'
+  import FileHistory from './FileHistory.svelte'
   import SetChanges from './SetChanges.svelte'
   import UndoDialog from './UndoDialog.svelte'
   import { api } from './api'
   import { branchColors, layout } from './graph'
   import { ago, details, isMerge, short, title } from './format'
   import { AppState, app } from './state.svelte'
-  import type { DiffFile, Version } from './types'
+  import type { Change, DiffFile, Version } from './types'
 
   let selected = $state<Version | null>(null)
-  let files = $state<DiffFile[] | null>(null)
+  // What it changed (acm show: moves paired), each with the set's and
+  // lines' details from the diff.
+  let files = $state<(Change & Partial<DiffFile>)[] | null>(null)
+  let fileOpen = $state('') // the file whose history shows
   let loadingDiff = $state(false)
   let undoing = $state<Version | null>(null)
+  let backingUp = $state<Version | null>(null)
 
   async function pick(v: Version) {
     selected = v
     files = null
+    fileOpen = ''
     loadingDiff = true
     try {
       // (the first version has nothing before it: it added everything)
-      files = v.parents.length ? await api.diff(app.project, v.parents[0], v.id).catch(() => []) : []
+      const [shown, diff] = await Promise.all([
+        api.show(app.project, v.id).then(r => r.changes, () => null),
+        v.parents.length ? api.diff(app.project, v.parents[0], v.id).catch(() => []) : Promise.resolve([] as DiffFile[]),
+      ])
+      if (selected?.id !== v.id) return
+      const detail = new Map(diff.map(f => [f.path, f]))
+      // (no answer from show: the diff's list, without moves paired)
+      files = (shown ?? diff.map(f => ({ ...f, status: f.status as Change['status'] })))
+        .map(c => ({ ...detail.get(c.path), ...c }))
     } finally {
       loadingDiff = false
     }
@@ -28,12 +43,6 @@
     const latest = app.versions[0]?.id === v.id
     await app.act('Going to that version', () => api.goto(app.project, latest ? 'latest' : v.id), m => AppState.moveNote(m),
       { action: 'goto', body: { ref: latest ? 'latest' : v.id } })
-  }
-
-  async function exportCopy(v: Version) {
-    const r = await app.act('Writing a copy', () => api.exportVersion(app.project, v.id),
-      r => `Wrote a copy of ${short(v.id)}:\n${r.folder}`)
-    if (r) await api.open(app.project, '', r.folder).catch(() => {})
   }
 
   let here = $derived(app.status?.version ?? '')
@@ -115,7 +124,8 @@
         <button class="primary" disabled={selected.id === here || !!app.working} onclick={() => selected && gotoVersion(selected)}>
           {selected.id === app.versions[0]?.id ? 'Go to latest' : 'Go to this version'}
         </button>
-        <button disabled={!!app.working} onclick={() => selected && exportCopy(selected)}>Open as a copy</button>
+        <button disabled={!!app.working} onclick={() => (backingUp = selected)}
+          title="Save this version as a Live Set you can open any time">Back up this version…</button>
         {#if selected.parents.length && !app.status?.on_older_version && app.versions.some(v => v.id === selected?.id)}
           <button disabled={!!app.working} onclick={() => (undoing = selected)}
             title="A new version that takes back what this one changed; everything after it stays">Undo this version</button>
@@ -125,9 +135,17 @@
       {#if loadingDiff}
         <p class="muted">Reading…</p>
       {:else if files && files.length}
-        {#each files as f}
+        {#each files as f (f.path)}
           <div class="file">
-            <div class="fname"><span class="st {f.status}">{f.status}</span> {f.path}</div>
+            <div class="fname">
+              <span class="st {f.status}">{f.status === 'renamed' ? 'moved' : f.status}</span>
+              <span class="fpath">{#if f.from}<span class="faint">{f.from} → </span>{/if}{f.path}{#if f.status === 'renamed' && f.edited}<span class="faint"> (and changed)</span>{/if}</span>
+              <button class="ghost tiny" aria-expanded={fileOpen === f.path}
+                onclick={() => (fileOpen = fileOpen === f.path ? '' : f.path)}>History of this file</button>
+            </div>
+            {#if fileOpen === f.path}
+              <FileHistory path={f.path} onpick={id => { const v = byId.get(id); if (v) void pick(v) }} />
+            {/if}
             {#if f.set_changes?.length}<SetChanges lines={f.set_changes} />{/if}
             {#if f.added || f.removed}<div class="faint small">+{f.added ?? 0} −{f.removed ?? 0} lines</div>{/if}
           </div>
@@ -136,12 +154,16 @@
         <p class="muted">{selected.parents.length ? 'No file changes.' : 'The first version: the project as it was then.'}</p>
       {/if}
     {:else}
-      <p class="muted pick">Pick a version to see what it changed, go back to it, or open it as a copy next to your project.</p>
+      <p class="muted pick">Pick a version to see what it changed, go back to it, or back it up as a Live Set.</p>
     {/if}
   </aside>
 </section>
 {#if undoing}
   <UndoDialog version={undoing} onclose={() => (undoing = null)} />
+{/if}
+{#if backingUp}
+  <BackupDialog ref={backingUp.id} id={backingUp.id} message={backingUp.message}
+    branch={backingUp.made_on || app.branch} onclose={() => (backingUp = null)} />
 {/if}
 
 <style>
@@ -311,6 +333,21 @@
 
   .fname {
     margin-bottom: 4px;
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+  }
+
+  .fpath {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .tiny {
+    font-size: var(--fs-xs);
+    padding: 1px 6px;
+    white-space: nowrap;
   }
 
   .st {

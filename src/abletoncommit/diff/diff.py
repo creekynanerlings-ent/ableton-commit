@@ -171,7 +171,7 @@ def _device_details(a: Track, b: Track) -> list[str]:
             if tag in ("insert", "replace"):
                 out += ["+ device " + n for n in nb[j1:j2]]
         return out
-    for dev_a, dev_b, label in zip(da, dbs, na):
+    for dev_a, dev_b, label in zip(da, dbs, na, strict=False):
         if fingerprint(dev_a) == fingerprint(dev_b):
             continue
         if dev_a.tag == "PluginDevice":

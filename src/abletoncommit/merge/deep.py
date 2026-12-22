@@ -26,7 +26,6 @@ from ..als.xmltree import Node
 from ..diff.diff import _db
 from ..goconv import trim_space
 
-
 # Steps of a path that say nothing to a musician.
 _PLUMBING = frozenset({
     "DeviceChain", "Devices", "AutomationEnvelopes", "Envelopes", "Manual", "Automation",
@@ -265,7 +264,7 @@ class DeepMerger:
         kb, ko, kt = _keys(b.children), _keys(o.children), _keys(t.children)
         if len(set(kb)) != len(kb) or len(set(ko)) != len(ko) or len(set(kt)) != len(kt):
             raise ValueConflict(path)  # ids repeat: no safe way to match
-        mb, mo, mt = dict(zip(kb, b.children)), dict(zip(ko, o.children)), dict(zip(kt, t.children))
+        mb, mo, mt = dict(zip(kb, b.children, strict=True)), dict(zip(ko, o.children, strict=True)), dict(zip(kt, t.children, strict=True))
 
         merged: dict[Key, Node] = {}
         for k in list(dict.fromkeys(ko + kt + kb)):

@@ -3,7 +3,7 @@
 // merge, its conflicts.
 
 import type {
-  Branch, HandOff, Change, Choice, CommitResult, Conflict, DiffFile, Live, MergePreview, MergeResult, Move, UndoPreview, UndoResult, Parked, Project, Status,
+  BackupJob, BackupResult, BackupSize, Branch, HandOff, Change, Choice, CommitResult, Conflict, DiffFile, FileVersion, Live, MergePreview, MergeResult, Move, UndoPreview, UndoResult, Project, ProjectCheck, Shown, Status,
   Version,
 } from './types'
 
@@ -95,11 +95,14 @@ export const api = {
   log: (project: string, opts: { n?: number; all?: boolean; branch?: string } = {}) =>
     call<{ versions: Version[] }>('GET', 'log', { project, ...opts }).then(r => r.versions),
   branches: (project: string) => call<{ branches: Branch[] }>('GET', 'branches', { project }).then(r => r.branches),
-  parked: (project: string) => call<{ parked: Parked[] }>('GET', 'parked', { project }).then(r => r.parked),
   diff: (project: string, from = '', to = '') =>
     call<{ files: DiffFile[] }>('GET', 'diff', { project, from, to }).then(r => r.files),
   mergePreview: (project: string, branch: string) => call<MergePreview>('GET', 'merge/preview', { project, branch }),
   undoPreview: (project: string, ref: string) => call<UndoPreview>('GET', 'undo/preview', { project, ref }),
+  show: (project: string, ref: string) => call<Shown>('GET', 'show', { project, ref }),
+  fileHistory: (project: string, file: string) =>
+    call<{ file: string; history: FileVersion[] }>('GET', 'file-history', { project, file }).then(r => r.history),
+  check: (project: string) => call<ProjectCheck>('GET', 'check', { project }),
 
   commit: (project: string, message: string, details = '', paths: string[] = []) =>
     call<CommitResult>('POST', 'commit', { project, message, details, paths }),
@@ -112,6 +115,8 @@ export const api = {
   liveActionState: (project: string, seen = false) =>
     call<HandOff | null>('GET', 'live-action', { project, seen: seen ? 1 : '' }),
   stopLiveAction: (project: string) => call<{ stopped: boolean }>('POST', 'live-action/stop', { project }),
+  /** On an older version: it becomes the latest, as a new version. */
+  keep: (project: string, message: string) => call<CommitResult>('POST', 'keep', { project, message }),
   goto: (project: string, ref: string, force = false) => call<Move>('POST', 'goto', { project, ref, force }),
   merge: (project: string, branch: string, opts: { message?: string; strategy?: string; resolve?: Record<string, Choice>; force?: boolean } = {}) =>
     call<MergeResult>('POST', 'merge', { project, branch, ...opts }),
@@ -121,7 +126,11 @@ export const api = {
   discardParked: (project: string, place: string) => call('POST', 'parked', { project, op: 'discard', place }),
   discard: (project: string, paths: string[] = [], force = false) =>
     call<{ discarded: Change[] }>('POST', 'discard', { project, paths, force }),
-  exportVersion: (project: string, ref: string) =>
-    call<{ version: string; folder: string }>('POST', 'export', { project, ref }),
+  /** Just the set: done when it answers. collect: a job copying in the background. */
+  backup: (project: string, ref: string, collect: boolean) =>
+    call<BackupResult | BackupJob>('POST', 'backup', { project, ref, collect }),
+  backupSize: (project: string, ref: string) => call<BackupSize>('GET', 'backup/size', { project, ref }),
+  backupJob: (project: string, seen = false) => call<BackupJob | null>('GET', 'backup/job', { project, seen }),
+  stopBackup: (project: string) => call<{ stopped: boolean }>('POST', 'backup/stop', { project }),
   open: (project: string, path = '', absolute = '') => call('POST', 'open', { project, path, absolute }),
 }

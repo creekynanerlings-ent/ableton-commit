@@ -5,18 +5,26 @@ import json
 import os
 import shutil
 import threading
-import time
 
 import pytest
 
 from abletoncommit.als.als import LiveSet
-from abletoncommit.project import (Busy, Dirty, NothingToSnapshot, NotRepo, OlderVersion, R3VError, Repo,
-                                   SwitchUnfinished, UnknownKind)
+from abletoncommit.project import (
+    Busy,
+    Dirty,
+    NothingToSnapshot,
+    NotRepo,
+    OlderVersion,
+    R3VError,
+    Repo,
+    SwitchUnfinished,
+    UnknownKind,
+)
 from abletoncommit.project.checkout import SWITCHING_FILE
 from abletoncommit.store import manifest as mf
-from abletoncommit.store.manifest import FileEntry, Manifest
+from abletoncommit.store.manifest import Manifest
 
-from ...conftest import LIVE, assert_clean, read, tree_files, write
+from ...conftest import LIVE, assert_clean, read, write
 
 LYRICS = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\n"
 
@@ -307,7 +315,7 @@ def test_unfinished_switch(repo):
     assert repo.unfinished_switch() == ""
     # Something in the way of x.wav: the switch stops.
     os.makedirs(os.path.join(root, "x.wav", "in the way"))
-    with pytest.raises(Exception):
+    with pytest.raises(R3VError):  # (a folder where a file must go)
         repo.checkout(b.id, True)
     assert repo.unfinished_switch() == b.id
     with pytest.raises(SwitchUnfinished):

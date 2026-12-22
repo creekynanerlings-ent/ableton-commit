@@ -1,4 +1,4 @@
-"""acm: the command line. For scripts, the Max for Live device and AI agents
+"""acm: the command line. For scripts, the app and the plugin, and AI agents
 (--json); the same commands, words and JSON as R3V's r3v.
 
 Everyday (inside a project folder):
@@ -8,6 +8,10 @@ Everyday (inside a project folder):
     acm diff [PATH...]             what changed in each file (sets: tracks, devices, clips)
     acm commit -m "added drums"    commit a version (PATH... for only those changes)
     acm log [-n N] [BRANCH]        versions, newest first
+    acm log --file PATH            the versions that changed one file (through moves)
+    acm show VERSION               what a version changed, file by file
+    acm check                      the project check: sets, the Live that saved
+                                   them, their plugins, where their samples are
 
 Branches and versions:
 
@@ -17,9 +21,12 @@ Branches and versions:
     acm switch NAME                follow another branch (changes are parked)
     acm merge NAME [--preview]     merge another branch into yours
     acm goto VERSION|latest        put the files as a version was (changes are parked)
+    acm keep -m "back to the old mix"   on an older version: make it the latest
     acm parked [list|bring|discard] [BRANCH[@VERSION]]
     acm discard [--preview] [PATH...]   throw changes away
-    acm export VERSION FOLDER      write a version as a project of its own
+    acm backup VERSION|BRANCH      save a version's set in vc-backups (--collect: a
+                                   project of its own with every sample copied in)
+    acm export VERSION [FOLDER]    the same as backup --collect
     acm verify                     check the history on this computer
 """
 
@@ -30,7 +37,8 @@ import os
 import sys
 
 from .. import __version__ as VERSION
-from ..diff.textdiff import hunks as text_hunks, split as text_split
+from ..diff.textdiff import hunks as text_hunks
+from ..diff.textdiff import split as text_split
 from ..platform import livecheck
 from ..project import MergeOptions, NothingToSnapshot, R3VError, Repo
 from ..project.repo import is_set
@@ -38,10 +46,11 @@ from ..store import manifest as mf
 from . import output as o
 
 JSON_COMMANDS = {"status", "log", "commit", "init", "switch", "goto", "parked", "discard", "verify", "branch",
-                 "merge", "undo", "diff", "version", "export", "device"}
+                 "merge", "undo", "diff", "version", "export", "backup", "keep", "show",
+                 "check"}
 
 # Commands that read: they never wait for the project's lock.
-READING = {"status", "log", "diff", "verify", "version", "branch-list"}
+READING = {"status", "log", "diff", "verify", "version", "branch-list", "show", "check"}
 
 
 class Parser(argparse.ArgumentParser):
@@ -80,6 +89,10 @@ def build_parser() -> Parser:
     s.add_argument("-n", type=int, default=0)
     s.add_argument("--first-parent", action="store_true")
     s.add_argument("--all", action="store_true")
+    s.add_argument("--file", default="", metavar="PATH", help="only the versions that changed this file")
+    s = sub.add_parser("show", help="what a version changed, file by file")
+    s.add_argument("ref", nargs="?", default="HEAD")
+    sub.add_parser("check", help="the project check: sets, plugins, samples")
     s = sub.add_parser("branch", help="list, start, archive branches")
     s.add_argument("op", nargs="?", default="list", choices=["list", "new", "archive", "unarchive", "delete", "archived"])
     s.add_argument("name", nargs="*")
@@ -90,6 +103,8 @@ def build_parser() -> Parser:
     s = sub.add_parser("goto", aliases=["checkout"], help="put the project as a version was")
     s.add_argument("ref")
     s.add_argument("--force", action="store_true", help="discard changes instead of parking them; skip the Live check")
+    s = sub.add_parser("keep", help="on an older version: make it the latest (a new version)")
+    s.add_argument("-m", dest="message", action="append", default=[], help="title, then details (repeat)")
     s = sub.add_parser("merge", help="merge another branch into yours")
     s.add_argument("name", nargs="+")
     s.add_argument("-m", dest="message", action="append", default=[])
@@ -111,15 +126,16 @@ def build_parser() -> Parser:
     s.add_argument("paths", nargs="*")
     s.add_argument("--preview", action="store_true")
     s.add_argument("--force", action="store_true", help="skip the Live check")
-    s = sub.add_parser("export", help="write a version as a project of its own")
+    s = sub.add_parser("backup", help="save a version's set as an .als, or as a project with its samples")
+    s.add_argument("ref", help="a version, or a branch (its latest version)")
+    s.add_argument("--collect", action="store_true",
+                   help="a project of its own next to this one, every sample copied in (Collect All and Save)")
+    s.add_argument("--out", default="", metavar="FOLDER", help="--collect: the folder to write")
+    s = sub.add_parser("export", help="the same as backup --collect")
     s.add_argument("ref")
     s.add_argument("out", nargs="?", default="", metavar="FOLDER")
     sub.add_parser("verify", help="check the history on this computer")
     sub.add_parser("version", help="this program's version")
-    s = sub.add_parser("device", help="the Max for Live device: put it in Live's User Library")
-    s.add_argument("op", nargs="?", default="install", choices=["install", "build"])
-    s.add_argument("--to", default="", help="install: the folder (default: the User Library's Max Audio Effect presets); "
-                                            "build: the .amxd to write")
     s = sub.add_parser("serve", help="the app: a page for the browser and the plugin")
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("--open", action="store_true", help="open it in the browser")
@@ -260,13 +276,25 @@ def _status_result(r: Repo, changes) -> dict:
            "on_older_version": r.on_older_version()}
     if r.on_older_version():
         res["latest"] = r.config.tip
-    res.update({"team": None, "connected": False, "changes": [o.change_json(c) for c in changes]})
+    res.update({"team": None, "connected": False, "changes": [_with_live(r, c) for c in changes]})
     if r.in_use:
         res["in_use"] = list(r.in_use)
     parked = [o.parked_json(p) for p in r.parked_sets()]
     if parked:
         res["parked"] = parked
     return res
+
+
+def _with_live(r: Repo, c) -> dict:
+    """A change, and for a set still there the Live that last saved it."""
+    from ..als.als import creator_of
+
+    out = o.change_json(c)
+    if is_set(c.path) and c.status != "deleted":
+        live = creator_of(r.abs(c.path))
+        if live:
+            out["live"] = live
+    return out
 
 
 def cmd_status(args, out: o.Out) -> int:
@@ -402,6 +430,8 @@ def _not_connected() -> dict:
 
 
 def cmd_log(args, out: o.Out) -> int:
+    if args.file:
+        return _file_log(args, out)
     with Session(args, out, False, "log") as r:
         heads = r.branch_heads()
         at = {}
@@ -437,6 +467,96 @@ def cmd_log(args, out: o.Out) -> int:
                     out.text("    " + l)
 
         out.result("log", {"versions": vs}, text)
+    return 0
+
+
+def _file_log(args, out: o.Out) -> int:
+    with Session(args, out, False, "log") as r:
+        path = args.file.replace(os.sep, "/").strip("/")
+        if os.path.isabs(args.file):
+            path = os.path.relpath(args.file, r.root).replace(os.sep, "/")
+        hist = r.file_history(path)
+        if args.n > 0:
+            hist = hist[: args.n]
+        res = []
+        for h in hist:
+            e = {"version": o.version_json(h["version"]), "status": h["status"], "path": h["path"]}
+            if h.get("from"):
+                e["from"] = h["from"]
+            res.append(e)
+
+        def text():
+            if not hist:
+                out.text(f"no version changed {path}")
+            for h in hist:
+                m = h["version"]
+                moved = f" (from {h['from']})" if h.get("from") else ""
+                out.text(f"{short(m.id)}  {h['status']:9} {h['path']}{moved}  {mf.title(m.message)}")
+
+        out.result("log", {"file": path, "history": res}, text)
+    return 0
+
+
+def cmd_show(args, out: o.Out) -> int:
+    with Session(args, out, False, "show") as r:
+        m = r.load(r.resolve(args.ref))
+        changes = r.version_changes(m.id)
+        res = {"version": o.version_json(m), "changes": [o.change_json(c) for c in changes]}
+
+        def text():
+            out.text(f"{short(m.id)}  {m.time}  {m.author}")
+            for l in m.message.split("\n"):
+                out.text("    " + l)
+            for c in changes:
+                moved = f" (from {c.from_}{', edited' if c.edited else ''})" if c.from_ else ""
+                out.text(f"  {c.status:9} {c.path}{moved}")
+
+        out.result("show", res, text)
+    return 0
+
+
+def cmd_check(args, out: o.Out) -> int:
+    from ..project.inventory import inventory
+
+    with Session(args, out, False, "check") as r:
+        inv = inventory(r)
+
+        def text():
+            out.text(f"{inv.files} files, {inv.bytes} bytes ({inv.ignored} left out by the rules)")
+            for st in inv.sets:
+                if st.error:
+                    out.text(f"  {st.path}: can't be read: {st.error}")
+                    continue
+                out.text(f"  {st.path}: {st.creator or 'Live ' + st.version}")
+                for p in st.plugins:
+                    out.text(f"      plugin {p.name} ({p.format})")
+            sm = inv.samples
+            out.text(f"samples: {sm.in_project} in the project, {len(sm.external)} outside it, "
+                     f"{sm.pack_refs} from {len(sm.packs)} pack(s), {len(sm.missing)} missing")
+            for m in sm.missing:
+                out.text(f"  missing: {m}")
+
+        out.result("check", inv.to_json(), text)
+    return 0
+
+
+def cmd_keep(args, out: o.Out) -> int:
+    message = mf.message(*args.message)
+    if not message:
+        raise o.usage("usage: a message is required: acm keep -m \"back to the old mix\"")
+    with Session(args, out, True, "keep") as r:
+        if not r.on_older_version():
+            raise R3VError("the project is already on its latest version")
+        frm = r.head()
+        try:
+            m = r.keep_this_version(message)
+        except NothingToSnapshot:  # (as the latest has it: now on the latest)
+            res = {"action": "nothing-changed", "saved": None, "from": frm, "to": r.head()}
+            out.result("keep", res, lambda: out.text("it is the same as the latest version: now on the latest"))
+            return 0
+        res = {"action": "local", "saved": o.version_json(m), "from": frm, "to": m.id}
+        out.result("keep", res, lambda: out.text(f"committed {short(m.id)}  {mf.title(m.message)}: "
+                                                 f"version {short(frm)} is the latest again"))
     return 0
 
 
@@ -670,12 +790,24 @@ def cmd_discard(args, out: o.Out) -> int:
 
 
 def cmd_export(args, out: o.Out) -> int:
-    with Session(args, out, False, "export") as r:
-        m = r.load(r.resolve(args.ref))
-        folder = args.out or os.path.join(os.path.dirname(r.root), r.export_name(m))
-        r.export(m.id, folder)
-        out.result("export", {"version": m.id, "folder": os.path.abspath(folder)},
-                   lambda: out.text(f"wrote version {short(m.id)} to {folder}"))
+    args.collect = True  # (R3V's export: a project of its own, with its samples)
+    return cmd_backup(args, out, "export")
+
+
+def cmd_backup(args, out: o.Out, name: str = "backup") -> int:
+    with Session(args, out, False, name) as r:
+        id, _ = r.resolve_version_or_branch(args.ref)
+        if args.collect:
+            m = r.load(id)
+            folder = os.path.abspath(args.out or r.export_folder(m))
+            r.export(m.id, folder)
+            sets = [os.path.join(folder, *f.path.split("/")) for f in m.files or [] if is_set(f.path)]
+            out.result(name, {"kind": "collect", "version": m.id, "folder": folder, "files": sets},
+                       lambda: out.text(f"wrote version {short(m.id)} with its samples to {folder}"))
+        else:
+            m, files = r.backup_sets(args.ref)
+            out.result("backup", {"kind": "save", "version": m.id, "files": files},
+                       lambda: [out.text(f"saved {f}") for f in files])
     return 0
 
 
@@ -703,34 +835,13 @@ def cmd_serve(args, out: o.Out) -> int:
     return 0
 
 
-def cmd_device(args, out: o.Out) -> int:
-    from .. import device
-
-    if args.op == "build":
-        if not args.to:
-            raise o.usage("usage: acm device build --to FILE.amxd")
-        with open(args.to, "wb") as f:
-            f.write(device.amxd())
-        out.result("device", {"device": os.path.abspath(args.to)}, lambda: out.text(f"wrote {args.to}"))
-        return 0
-    res = device.install(args.to)
-    if not res["acm"]:
-        out.warn("acm wasn't found on PATH: the device can't start the app itself (run `acm serve` yourself, "
-                 "or install acm so it is on PATH and run this again)")
-
-    def text():
-        out.text(f"installed the device in {res['folder']}")
-        out.text("  in Live: Browser > User Library > Presets > Audio Effects > Max Audio Effect > Ableton Commit")
-        out.text("  drop it on any track (the Main track is a good place); it starts acm serve when needed")
-
-    out.result("device", res, text)
-    return 0
-
-
-COMMANDS = {"device": cmd_device, "init": cmd_init, "status": cmd_status, "diff": cmd_diff, "commit": cmd_commit, "log": cmd_log,
-            "branch": cmd_branch, "switch": cmd_switch, "goto": cmd_goto, "merge": cmd_merge, "undo": cmd_undo, "parked": cmd_parked,
-            "discard": cmd_discard, "export": cmd_export, "verify": cmd_verify, "version": cmd_version,
-            "serve": cmd_serve}
+COMMANDS = {
+    "init": cmd_init, "status": cmd_status, "diff": cmd_diff, "commit": cmd_commit,
+    "log": cmd_log, "show": cmd_show, "check": cmd_check, "keep": cmd_keep, "branch": cmd_branch,
+    "switch": cmd_switch, "goto": cmd_goto, "merge": cmd_merge, "undo": cmd_undo, "parked": cmd_parked,
+    "discard": cmd_discard, "export": cmd_export, "backup": cmd_backup, "verify": cmd_verify,
+    "version": cmd_version, "serve": cmd_serve,
+}
 
 
 if __name__ == "__main__":  # pragma: no cover

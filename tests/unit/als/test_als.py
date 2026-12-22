@@ -11,7 +11,7 @@ from abletoncommit.als.als import LiveSet, creator_of, device_label, is_pointee_
 from abletoncommit.als.fingerprint import fingerprint
 from abletoncommit.als.overview import overview, time_signature
 from abletoncommit.als.validate import repr_ints, repr_strings, validate
-from abletoncommit.als.xmltree import Node, parse
+from abletoncommit.als.xmltree import parse
 
 from ...conftest import UPSTREAM
 

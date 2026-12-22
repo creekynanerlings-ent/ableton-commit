@@ -22,6 +22,7 @@ dev = [
     "pytest-xdist>=3",
     "hypothesis>=6",
     "pyinstaller",
+    "ruff>=0.17.8",
 ]
 
 [build-system]
@@ -40,3 +41,12 @@ markers = [
 
 [tool.coverage.run]
 source = ["abletoncommit"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py311"
+extend-exclude = ["upstream", "build", "ui"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+ignore = ["E741"]  # (l for a line, as R3V's Go names it)

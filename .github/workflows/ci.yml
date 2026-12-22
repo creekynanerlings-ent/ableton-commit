@@ -14,6 +14,7 @@ jobs:
           submodules: true
       - uses: astral-sh/setup-uv@v5
       - run: uv sync
+      - run: uv run ruff check src tests
       - run: uv run pytest -n auto --cov --cov-report=term-missing --cov-fail-under=85
 
   ui:
@@ -33,7 +34,6 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
-      - run: node --test ../tests/device/launcher.test.js   # the Max for Live device's launcher
       - run: npm run build
       - name: the committed build is current
         run: git diff --exit-code -- ../src/abletoncommit/server/web

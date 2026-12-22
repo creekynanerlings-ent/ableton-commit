@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
+from typing import Callable
 
 from ..als.als import LiveSet
 from ..als.xmltree import Node
@@ -15,6 +17,15 @@ from ..store.manifest import FileEntry, Manifest
 from ..store.store import remove as store_remove
 from .index import Index
 from .repo import META_DIR, Change, Dirty, FilesInUse, R3VError, is_set, short
+
+# Where "just save" backups go, in the project (left out of versions).
+BACKUP_DIR = "vc-backups"
+
+
+def _safe(name: str) -> str:
+    """A branch name fit for a file name."""
+    return re.sub(r'[\\/:*?"<>|]', "-", name)
+
 
 SWITCHING_FILE = "switching"
 EXTERNAL_DIR = "external"
@@ -320,31 +331,105 @@ class CheckoutMixin:
         self.arrived()
         return m, notes, park
 
+    def resolve_version_or_branch(self, ref: str) -> tuple[str, str]:
+        """A version id and the branch to name it by, from a branch's name
+        (its latest version) or a version ref."""
+        heads = self.branch_heads()
+        for k, head in heads.items():
+            if k.lower() == ref.lower() and head:
+                return head, k
+        id = self.resolve(ref)
+        return id, self.load(id).branch or self.branch_name()
+
+    def backup_sets(self, ref: str) -> tuple[Manifest, list[str]]:
+        """Writes a version's sets, just the .als files, into the project's
+        vc-backups folder (left out of versions) as
+        "Song (main, 3f9c2a1b44, 2026-12-21).als", with their samples
+        pointing where they are on this computer. Returns the paths written."""
+        id, branch = self.resolve_version_or_branch(ref)
+        m = self.load(id)
+        sets = [f for f in m.files or [] if is_set(f.path)]
+        if not sets:
+            raise R3VError(f"version {short(id)} has no Live Set")
+        self.ensure_hashes([f.hash for f in sets])
+        folder = os.path.join(self.root, BACKUP_DIR)
+        external = {e.path: e for e in m.external or []}
+        written = []
+        for f in sets:
+            stem = os.path.splitext(f.path.rsplit("/", 1)[-1])[0]
+            name = f"{stem} ({_safe(branch)}, {short(id)}, {m.time[:10]})"
+            target, n = os.path.join(folder, name + ".als"), 1
+            while os.path.exists(target):
+                n += 1
+                target = os.path.join(folder, f"{name} {n}.als")
+            self.export_object(f.hash, target)
+            s = LiveSet.load(target)
+            changed = False
+            for sr in s.root.iter("SampleRef"):
+                fr = sr.child("FileRef")
+                if fr is not None:
+                    changed = self.relink_ref(fr, external)[0] or changed
+            if changed:
+                s.save(target)
+            written.append(target)
+        return m, written
+
     def export_name(self, m: Manifest) -> str:
         """The default folder name for an exported version:
         "Night Drive (2026-09-28, 3f9c2a1b) Project"."""
         name = self.config.name or os.path.basename(self.root).removesuffix(" Project")
         return f"{name} ({m.time[:10]}, {short(m.id)[:8]}) Project"
 
-    def export(self, ref: str, dir: str) -> Manifest:
+    def export_size(self, ref: str) -> dict:
+        """What exporting a version (a backup with every sample) copies: its
+        files and the samples from outside the project it stored."""
+        id, _ = self.resolve_version_or_branch(ref)
+        m = self.load(id)
+        files, ext = m.files or [], m.external or []
+        return {"version": id, "files": len(files), "samples": len(ext),
+                "bytes": sum(f.size for f in files) + sum(e.size for e in ext)}
+
+    def export_folder(self, m: Manifest) -> str:
+        """Where a backup with every sample goes: next to the project, named
+        by export_name, with " 2", " 3"... when that is taken."""
+        beside = os.path.dirname(self.root)
+        name = self.export_name(m)
+        target, n = os.path.join(beside, name), 1
+        while os.path.exists(target) and (not os.path.isdir(target) or os.listdir(target)):
+            n += 1
+            base = name.removesuffix(" Project")
+            target = os.path.join(beside, f"{base} {n} Project" if base != name else f"{name} {n}")
+        return target
+
+    def export(self, ref: str, dir: str, progress: Callable[[int], None] | None = None) -> Manifest:
         """Writes a version as a separate Ableton project in dir (absent or
         empty). Samples from outside the project are copied into
-        Samples/Imported and the sets point at them."""
+        Samples/Imported and the sets point at them. progress gets the bytes
+        copied so far after each file; it may raise to stop."""
         id = self.resolve(ref)
         m = self.load(id)
         if os.path.isdir(dir) and os.listdir(dir):
             raise R3VError(f"{dir} is not empty")
         self.ensure_hashes(m.objects())
+        done = [0]
+
+        def copied(n: int) -> None:
+            done[0] += n
+            if progress:
+                progress(done[0])
+
         for f in m.files or []:
             self.export_object(f.hash, os.path.join(dir, *f.path.split("/")))
+            copied(f.size)
         external = {e.path: e for e in m.external or []}
         imported: dict[str, str] = {}
         for f in m.files or []:
             if is_set(f.path):
-                self._relink_export(os.path.join(dir, *f.path.split("/")), dir, external, imported)
+                self._relink_export(os.path.join(dir, *f.path.split("/")), dir, external, imported, copied)
         return m
 
-    def _relink_export(self, abs: str, dir: str, external: dict[str, FileEntry], imported: dict[str, str]) -> None:
+    def _relink_export(self, abs: str, dir: str, external: dict[str, FileEntry], imported: dict[str, str],
+                       copied: Callable[[int], None] = lambda n: None) -> None:
         s = LiveSet.load(abs)
         changed = False
 
@@ -371,7 +456,22 @@ class CheckoutMixin:
             if e is None:
                 e = external.get(orig)
             if e is None:
-                continue  # a sample this version did not store (still where it was)
+                # Not stored with the version: copy it from where it is, as
+                # Live's Collect All and Save does (one gone stays as it was).
+                if orig and os.path.isfile(orig.replace("/", os.sep)) and not self._inside(orig):
+                    target = imported.get(orig)
+                    if target is None:
+                        target = self._free_name(os.path.join(dir, "Samples", "Imported"), orig.rsplit("/", 1)[-1])
+                        os.makedirs(os.path.dirname(target), exist_ok=True)
+                        shutil.copy2(orig.replace("/", os.sep), target)
+                        imported[orig] = target
+                        copied(os.path.getsize(target))
+                    changed = point(fr, target) or changed
+                    n = fr.child("RelativePathType")
+                    if n is not None and n.attr("Value") != "3":
+                        n.set("Value", "3")
+                        changed = True
+                continue
             target = imported.get(e.hash)
             if target is None:
                 folder = os.path.join(dir, "Samples", "Imported")
@@ -382,6 +482,7 @@ class CheckoutMixin:
                     target = os.path.join(folder, f"{stem} {e.hash[:8]}{ext}")
                 self.export_object(e.hash, target)
                 imported[e.hash] = target
+                copied(e.size)
             changed = point(fr, target) or changed
             n = fr.child("RelativePathType")
             if n is not None and n.attr("Value") != "3":
@@ -389,6 +490,21 @@ class CheckoutMixin:
                 changed = True
         if changed:
             s.save(abs)
+
+    def _inside(self, abs_path: str) -> bool:
+        """Whether a sample's path is in this project (exported with it)."""
+        root = os.path.realpath(self.root)
+        p = os.path.realpath(abs_path.replace("/", os.sep))
+        return p == root or p.startswith(root + os.sep)
+
+    @staticmethod
+    def _free_name(folder: str, name: str) -> str:
+        target, n = os.path.join(folder, name), 1
+        stem, ext = os.path.splitext(name)
+        while os.path.exists(target):
+            n += 1
+            target = os.path.join(folder, f"{stem} {n}{ext}")
+        return target
 
     # --- discarding ---
 

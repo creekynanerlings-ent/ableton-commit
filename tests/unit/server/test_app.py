@@ -195,9 +195,9 @@ def test_live_and_open(client, proj, monkeypatch):
     status, _ = client.post("/api/open", {"project": proj, "path": "nope.als"})
     assert status == 404
     client.post("/api/commit", {"project": proj, "message": "v"})
-    status, r = client.post("/api/export", {"project": proj, "ref": "HEAD"})
-    assert status == 200 and os.path.isdir(r["result"]["folder"])
-    status, _ = client.post("/api/open", {"project": proj, "absolute": r["result"]["folder"]})
+    assert client.post("/api/export", {"project": proj, "ref": "HEAD"})[0] == 404  # (now: /api/backup)
+    _, env = appmod.run_cli(["-C", proj, "backup", "HEAD", "--collect"])
+    status, _ = client.post("/api/open", {"project": proj, "absolute": env["result"]["folder"]})
     assert status == 200  # (a copy next to the project)
 
 
@@ -264,6 +264,27 @@ def test_idle_exit_stops_once_nothing_asks():
     srv.server_close()
 
 
+def test_idle_exit_waits_while_work_runs():
+    import time
+    from types import SimpleNamespace
+
+    srv = appmod.make_server(0, idle_exit=0.4)
+    api = srv.RequestHandlerClass.api
+    copy = api.backups.jobs["p"] = SimpleNamespace(state="copying")  # a long backup, nobody asking
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    time.sleep(1.2)
+    assert t.is_alive()
+    copy.state = "done"
+    api.handoffs.jobs["p"] = SimpleNamespace(state="closing")  # Live asking to save: still up
+    time.sleep(1.2)
+    assert t.is_alive()
+    api.handoffs.jobs["p"].state = "done"
+    t.join(timeout=5)  # nothing running, nobody asking: it stops
+    assert not t.is_alive()
+    srv.server_close()
+
+
 def test_no_idle_exit_by_default():
     import time
 
@@ -311,3 +332,88 @@ def test_live_action_closes_switches_and_reopens(client, proj, monkeypatch):
     # shown once
     assert client.get("/api/live-action", project=proj, seen=1)[1]["result"] is None
     assert client.post("/api/live-action", {"project": proj, "action": "nope"})[0] == 400
+
+
+def test_backup_both_kinds_and_open(client, proj, monkeypatch):
+    """The plug-in's Back up: just the set in vc-backups, or a copy next to
+    the project with its samples; either can be opened afterwards."""
+    opened = []
+    monkeypatch.setattr(appmod, "_open_with_system", opened.append)
+    client.post("/api/commit", {"project": proj, "message": "v"})
+    status, r = client.post("/api/backup", {"project": proj, "ref": "main"})
+    assert status == 200 and r["result"]["kind"] == "save", r
+    (f,) = r["result"]["files"]
+    assert os.path.dirname(f) == os.path.join(proj, "vc-backups") and os.path.exists(f)
+    rel = os.path.relpath(f, proj).replace(os.sep, "/")
+    assert client.post("/api/open", {"project": proj, "path": rel})[0] == 200
+    assert client.get("/api/status", project=proj)[1]["result"]["changes"] == []
+    # How much collecting copies, then the copy in the background.
+    size = client.get("/api/backup/size", project=proj, ref="main")[1]["result"]
+    assert size["bytes"] > 0 and size["files"] >= 1
+    status, r = client.post("/api/backup", {"project": proj, "ref": "HEAD", "collect": True})
+    assert status == 202 and r["result"]["state"] == "copying", r
+    job = _follow_backup(client, proj)
+    assert job["state"] == "done" and job["done"] == job["total"] == size["bytes"], job
+    res = job["result"]
+    assert res["kind"] == "collect" and os.path.isdir(res["folder"])
+    # shown once
+    assert client.get("/api/backup/job", project=proj, seen=1)[1]["result"] is None
+    (s,) = res["files"]
+    assert client.post("/api/open", {"project": proj, "absolute": s})[0] == 200
+    assert opened[-1] == os.path.realpath(s)
+    # Only a set in such a copy, not any file in it.
+    other = os.path.join(res["folder"], "Ableton Project Info")
+    assert client.post("/api/open", {"project": proj, "absolute": os.path.join(other, "x.cfg")})[0] == 400
+
+
+def _follow_backup(client, proj):
+    for _ in range(500):
+        job = client.get("/api/backup/job", project=proj)[1]["result"]
+        if job and job["state"] != "copying":
+            return job
+        time.sleep(0.01)
+    raise AssertionError(job)
+
+
+def test_backup_collect_can_be_stopped(client, proj, monkeypatch):
+    """Stopping a long copy: the half-made copy is removed."""
+    from abletoncommit.project.checkout import CheckoutMixin
+
+    client.post("/api/commit", {"project": proj, "message": "v"})
+    real = CheckoutMixin.export
+    started, stopping = threading.Event(), threading.Event()
+
+    def slow(self, ref, dir, progress=None):
+        def p(done):
+            started.set()
+            stopping.wait(5)  # (the page has asked to stop by now)
+            progress(done)
+        return real(self, ref, dir, p)
+
+    monkeypatch.setattr(CheckoutMixin, "export", slow)
+    assert client.post("/api/backup", {"project": proj, "ref": "HEAD", "collect": True})[0] == 202
+    assert client.post("/api/backup", {"project": proj, "ref": "HEAD", "collect": True})[0] == 409
+    assert started.wait(5)
+    assert client.post("/api/backup/stop", {"project": proj})[1]["result"]["stopped"]
+    stopping.set()
+    job = _follow_backup(client, proj)
+    assert job["state"] == "stopped" and not os.path.exists(job["folder"]), job
+
+
+def test_show_file_history_check_and_keep(client, proj):
+    write(proj, "a.txt", "old")
+    client.post("/api/commit", {"project": proj, "message": "old"})
+    write(proj, "a.txt", "new")
+    client.post("/api/commit", {"project": proj, "message": "new"})
+    status, r = client.get("/api/show", project=proj, ref="HEAD")
+    assert status == 200 and r == cli("-C", proj, "show", "HEAD")[1]
+    assert [c["path"] for c in r["result"]["changes"]] == ["a.txt"]
+    status, r = client.get("/api/file-history", project=proj, file="a.txt")
+    assert status == 200 and [e["version"]["message"] for e in r["result"]["history"]] == ["new", "old"]
+    status, r = client.get("/api/check", project=proj)
+    assert status == 200 and r == cli("-C", proj, "check")[1]
+    assert client.get("/api/show", project=proj)[0] == 400  # (ref needed)
+    client.post("/api/goto", {"project": proj, "ref": "HEAD~1"})
+    status, r = client.post("/api/keep", {"project": proj, "message": "back to old"})
+    assert status == 200 and r["result"]["saved"]["message"] == "back to old"
+    assert client.post("/api/keep", {"project": proj})[0] == 400

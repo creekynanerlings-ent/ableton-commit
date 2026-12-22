@@ -2,11 +2,13 @@
   // One project: its header, what Live has open, and the Changes, History
   // and Branches tabs. The app shows it beside the project list; the plugin
   // shows it alone.
+  import BackupProgress from './BackupProgress.svelte'
   import BranchesView from './BranchesView.svelte'
   import ChangesView from './ChangesView.svelte'
   import HistoryView from './HistoryView.svelte'
   import LiveHandOff from './LiveHandOff.svelte'
   import OlderVersionNotice from './OlderVersionNotice.svelte'
+  import ProjectCheck from './ProjectCheck.svelte'
   import { short } from './format'
   import { app } from './state.svelte'
   import { bridge } from './bridge'
@@ -17,6 +19,7 @@
   const askedTab = new URLSearchParams(location.search).get('tab')
   let tab = $state<Tab>(askedTab === 'history' || askedTab === 'branches' ? askedTab : 'changes')
   let changes = $derived(app.status?.changes.length ?? 0)
+  let checking = $state(false)
 </script>
 
 <header class="top">
@@ -32,6 +35,8 @@
   </div>
   <div class="actions">
     {#if onchange}<button class="ghost" onclick={onchange}>Change project…</button>{/if}
+    <button class="ghost" onclick={() => (checking = true)}
+      title="The sets, the Live that saved them, their plugins, and where the samples are">Project check</button>
     <button class="ghost" onclick={() => app.refresh()} title="Read the project again">↻ Refresh</button>
   </div>
 </header>
@@ -44,6 +49,7 @@
   <div class="banner error">{app.error.message}</div>
 {/if}
 <LiveHandOff />
+<BackupProgress />
 {#if app.liveBlocks}
   <div class="banner live">
     {app.liveBlocks === '?'
@@ -80,6 +86,10 @@
     <BranchesView />
   {/if}
 </div>
+
+{#if checking}
+  <ProjectCheck onclose={() => (checking = false)} />
+{/if}
 
 <style>
   .top {

@@ -3,7 +3,7 @@
 
 import { api, ApiError } from './api'
 import { bridge } from './bridge'
-import type { Branch, HandOff, Live, Move, Project, Status, Version } from './types'
+import type { BackupJob, BackupResult, Branch, HandOff, Live, Move, Project, Status, Version } from './types'
 
 /** What a file-rewriting action asks the engine when Live has the set open. */
 export interface Handover {
@@ -77,8 +77,11 @@ export class AppState {
   now = $state(new Date()) // (times like "5 min ago" are counted from this)
   handoff = $state<HandOff | null>(null) // Live closing and reopening the set for an action
   asking = $state<Asking | null>(null) // a question for the person (LiveHandOff.svelte)
+  backup = $state<BackupJob | null>(null) // a collect-all copy running in the engine
   toasts = $state<Toast[]>([])
   private nextToast = 1
+  private openWhenBackedUp = new Set<string>() // projects whose copy opens in Live when done
+  private followingBackup = false
 
   current = $derived(this.projects.find(p => p.path === this.project))
   branch = $derived(this.status?.branch ?? '')
@@ -108,6 +111,7 @@ export class AppState {
     this.versions = []
     this.allVersions = []
     this.branches = []
+    this.backup = null
     await this.refresh()
     if (bridge.present) await this.followHandOff() // (how an action that reopened the set went)
   }
@@ -134,18 +138,74 @@ export class AppState {
     } finally {
       this.loading = false
     }
+    void this.followBackup() // (one started before the window closed: its progress, or how it went)
   }
 
-  /** Only the status and Live (and a hand-off in progress): what changes
-   * while you work. With follow,
-   * a set of another listed project opened in Live brings that project up. */
-  async poll(follow = false): Promise<void> {
-    if (follow && !this.working) {
-      const open = await api.current().catch(() => '')
-      if (open && open !== this.project && this.projects.some(p => p.path === open)) return this.open(open)
+  /** Starts copying a version with all its samples, in the engine: it goes
+   * on when the dialog (or the plugin's window) closes; the banner follows. */
+  async startBackup(ref: string, openAfter: boolean): Promise<void> {
+    const p = this.project
+    this.backup = (await api.backup(p, ref, true)) as BackupJob
+    if (openAfter) this.openWhenBackedUp.add(p)
+    else this.openWhenBackedUp.delete(p)
+    void this.followBackup()
+  }
+
+  async stopBackup(): Promise<void> {
+    await api.stopBackup(this.project).catch(() => {})
+  }
+
+  /** Follows the project's backup until it ends, then says how it went, once
+   * (also after the page was closed and opened again). */
+  async followBackup(): Promise<void> {
+    if (this.followingBackup || !this.project) return
+    this.followingBackup = true
+    const p = this.project
+    try {
+      for (;;) {
+        const j = await api.backupJob(p).catch(() => undefined)
+        if (p !== this.project) return
+        if (j === undefined) return // (the engine didn't answer: the next poll asks again)
+        this.backup = j
+        if (!j || j.state !== 'copying') break
+        await new Promise(r => setTimeout(r, 500))
+      }
+      const j = this.backup
+      this.backup = null
+      if (!j) return
+      await api.backupJob(p, true).catch(() => null)
+      if (j.state === 'done' && j.result) {
+        this.toast('ok', AppState.backupNote(j.result))
+        if (this.openWhenBackedUp.delete(p)) await this.openBackup(j.result)
+      } else {
+        this.openWhenBackedUp.delete(p)
+        this.toast(j.state === 'stopped' ? 'info' : 'error', j.message || 'The backup didn’t work')
+      }
+    } finally {
+      this.followingBackup = false
     }
+  }
+
+  /** Opens a backup's set in Live. */
+  async openBackup(r: BackupResult): Promise<void> {
+    const f = r.files[0]
+    if (!f) return
+    if (r.kind === 'collect') return void (await api.open(this.project, '', f).catch(() => {}))
+    const root = this.project.replace(/[\\/]+$/, '')
+    await api.open(this.project, f.slice(root.length + 1).replace(/\\/g, '/')).catch(() => {})
+  }
+
+  static backupNote(r: BackupResult): string {
+    if (r.kind === 'collect') return `Saved with all its samples in:\n${r.folder}`
+    return `Saved in vc-backups:\n${r.files.map(f => f.split(/[\\/]/).pop()).join('\n')}`
+  }
+
+  /** Only the status and Live (and a hand-off or backup in progress): what
+   * changes while you work. */
+  async poll(): Promise<void> {
     if (!this.project || this.working) return
     if (this.handoff || bridge.present) await this.followHandOff()
+    void this.followBackup()
     try {
       const [status, live] = await Promise.all([api.status(this.project), api.live(this.project)])
       this.status = status

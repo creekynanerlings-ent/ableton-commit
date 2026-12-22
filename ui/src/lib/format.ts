@@ -59,3 +59,14 @@ export function mark(line: string): 'add' | 'del' | 'mod' {
 }
 
 export const isMerge = (v: Version): boolean => v.parents.length > 1
+
+/** A size for people: "740 KB", "3.7 GB". */
+export function bytes(n: number): string {
+  const units = ['bytes', 'KB', 'MB', 'GB', 'TB']
+  let i = 0
+  while (n >= 1000 && i < units.length - 1) {
+    n /= 1000
+    i++
+  }
+  return i === 0 ? `${n} bytes` : `${n < 10 ? n.toFixed(1) : Math.round(n)} ${units[i]}`
+}

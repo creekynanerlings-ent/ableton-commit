@@ -39,10 +39,12 @@ def round_go(x: float) -> float:
     """math.Round: half away from zero."""
     if math.isnan(x) or math.isinf(x):
         return x
-    r = math.floor(abs(x) + 0.5)
-    # floor(x + 0.5) is off by one for the float just below 0.5.
-    if r - abs(x) > 0.5:
-        r -= 1
+    a = abs(x)
+    r = math.floor(a)
+    # (a - floor(a) is exact; floor(a + 0.5) is not: it rounds the float just
+    # below 0.5 up to 1)
+    if a - r >= 0.5:
+        r += 1
     return math.copysign(r, x)
 
 
@@ -71,10 +73,8 @@ def json_float(f: float) -> str:
         raise ValueError(f"json: unsupported value: {f}")
     a = abs(f)
     if a != 0 and (a < 1e-6 or a >= 1e21):
+        # (repr writes these with an exponent: it does from 1e16, and below 1e-4)
         m, _, x = repr(f).partition("e")
-        if not x:  # repr chose positional; force exponent form
-            m, x = f"{f:e}".split("e")
-            m = m.rstrip("0").rstrip(".")
         sign, digits = x[0], x[1:].lstrip("0") or "0"
         return f"{m}e{sign}{digits}"
     if f == 0:

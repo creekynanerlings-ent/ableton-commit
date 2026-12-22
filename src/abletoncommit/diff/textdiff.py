@@ -90,7 +90,7 @@ def _backtrack(trace: list[list[int]], n: int, m: int) -> list[str]:
     for d in range(len(trace) - 1, -1, -1):
         v = trace[d]
 
-        def at(k: int) -> int:
+        def at(k: int, v: list[int] = v, d: int = d) -> int:
             return v[k + d + 1]
 
         k = x - y

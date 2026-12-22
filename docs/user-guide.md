@@ -17,12 +17,13 @@ You don't need to know anything about programming to use it.
 5. [Add it to your song](#add-it-to-your-song)
 6. [Save a version](#save-a-version)
 7. [Look back at old versions](#look-back-at-old-versions)
-8. [Take back one version (undo)](#take-back-one-version-undo)
-9. [Try an idea without risking your song (branches)](#try-an-idea-without-risking-your-song-branches)
-10. [Keep the idea (merge)](#keep-the-idea-merge)
-11. [When Live closes and reopens your song](#when-live-closes-and-reopens-your-song)
-12. [Problems and fixes](#problems-and-fixes)
-13. [Remove Ableton Commit](#remove-ableton-commit)
+8. [Back up a version](#back-up-a-version)
+9. [Take back one version (undo)](#take-back-one-version-undo)
+10. [Try an idea without risking your song (branches)](#try-an-idea-without-risking-your-song-branches)
+11. [Keep the idea (merge)](#keep-the-idea-merge)
+12. [When Live closes and reopens your song](#when-live-closes-and-reopens-your-song)
+13. [Problems and fixes](#problems-and-fixes)
+14. [Remove Ableton Commit](#remove-ableton-commit)
 
 ---
 
@@ -135,6 +136,12 @@ Your version is saved. It's now in the **History** tab.
 **Tip:** Short, clear notes make old versions easy to find later.
 "Louder chorus, new hi-hats" beats "stuff".
 
+### Saved with which Live?
+
+Next to each changed song, Changes says which Live saved it last (for example
+*saved with Live 12.4.17*). Handy when a friend's copy of Live is older than
+yours.
+
 ### Throwing away changes
 
 In the **Changes** tab you can **Discard** changes you don't want, to put the
@@ -156,19 +163,64 @@ Clicking a version that started a branch, or a merge, says so under its name
 ("Started *faster chorus* from … on main", "Merged *faster chorus* into
 main").
 
-Click a version to see what it changed. Then you can:
+Click a version to see what it changed. Files you moved show as **moved**
+(*Samples/kick.wav → Stems/kick.wav*), not as one deleted and one added.
+Click **History of this file** next to any file to list every version that
+added, changed, moved or deleted it; click one of those to jump to it. (The
+**History** button next to a file in **Changes** does the same.)
 
-- **Open as a copy**: puts that old version in a **separate project folder**
-  next to your song and opens it. Your current song isn't touched. This is
-  the safest way to listen to an old version or copy something out of it.
+Then you can:
+
+- **Back up this version…**: saves that version as a Live Set you can open
+  any time, without touching your song. See
+  [Back up a version](#back-up-a-version).
 - **Go to this version**: turns your song back into that version. (Live
   closes and reopens the song for a moment; see
   [below](#when-live-closes-and-reopens-your-song).)
   - Changes you hadn't saved as a version aren't lost: they're put aside
     (**parked**) and come back when you return.
-- **Back to latest** (at the top of the **Changes** tab while you're on an
-  older version), or **Go to latest** on the newest version in **History**:
-  takes you back to the newest version.
+- **Back to latest** (in the amber bar at the top while you're on an older
+  version), or **Go to latest** on the newest version in **History**: takes
+  you back to the newest version.
+
+While you're on an older version, saving a version, merging, switching
+branches and undo wait: the amber bar says so, with three ways on:
+
+- **Back to latest**: back to the newest version.
+- **Make this the latest**: you liked it better back then. It saves the old
+  version (with anything you changed since) as a new version on top of the
+  newest one. The versions in between stay in History, so nothing is lost.
+  Your song stays open in Live.
+- **Start a branch from here**: a new branch that begins at that old version,
+  where you can save and merge.
+
+---
+
+## Back up a version
+
+Click **Back up this version…** on a version in **History**, or **Back up…**
+on a branch in **Branches** (for that branch's newest version). Ableton
+Commit asks which kind of backup you want:
+
+| | What you get | Where |
+|---|---|---|
+| **Just save the set** | One `.als` of that version. It uses your project's samples, so it's small. | Your project's **vc-backups** folder, named like *Song (main, 3f9c2a1b44, 2026-12-21).als* |
+| **Save and collect all** | A whole project of its own with every sample copied in, like Live's **File → Collect All and Save**. Move it, share it, open it on another computer. | A new folder next to your project, like *Song (2026-12-21, 3f9c2a1b) Project* |
+
+- **Save and collect all** says how much it copies first (for example
+  "Copies 94 samples · about 3.7 GB"). A big copy takes a while, and into a
+  folder Google Drive, Dropbox or iCloud syncs, all of it is uploaded too.
+  It copies in the background: the dialog closes and a bar above the tabs
+  shows how far it is. You can keep working, or even close the plugin's
+  window: the bar is back when you open it again. **Stop** ends it and
+  removes the half-made copy.
+- Tick **Open it in Live afterwards** to open the backup straight away. Live
+  closes the song you have open to do that; if it asks to save, choose
+  **Save**.
+- Your song and its versions don't change. The **vc-backups** folder is left
+  out of versions, so backups never show up as changes.
+- From the command line: `acm backup <version or branch>`, or add
+  `--collect` for a project with all its samples.
 
 ---
 
@@ -324,6 +376,20 @@ Then quit and reopen Live.
 
 That's about other plugins your song uses that aren't installed on this
 computer, not about Ableton Commit.
+
+### Check the project: plugins, samples, which Live
+
+Click **Project check** at the top of the plugin. It lists each song in the
+project, the Live that saved it and the plugins it uses, and where your
+samples are: in the project folder, elsewhere on your computer, or from Live
+packs. Samples that are **missing** are listed first in red; in Live, use
+**File → Manage Files** to find them. The check only reads; it changes
+nothing.
+
+### "needs R3V … or later"
+
+The project's `.r3v.yaml` rules file was written for a newer R3V than this
+Ableton Commit understands. Update Ableton Commit.
 
 ### Where are my versions kept?
 

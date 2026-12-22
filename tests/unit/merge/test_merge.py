@@ -7,7 +7,6 @@ import pytest
 from abletoncommit.als.als import LiveSet
 from abletoncommit.als.fingerprint import fingerprint
 from abletoncommit.als.xmltree import Node, parse
-from abletoncommit.merge import merge as mg
 from abletoncommit.merge.merge import Result, merge, retail, three_way
 
 from ...conftest import UPSTREAM

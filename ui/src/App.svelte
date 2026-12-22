@@ -1,25 +1,20 @@
 <script lang="ts">
-  import DeviceView from './lib/DeviceView.svelte'
   import PluginView from './lib/PluginView.svelte'
   import ProjectMain from './lib/ProjectMain.svelte'
   import Sidebar from './lib/Sidebar.svelte'
   import Toasts from './lib/Toasts.svelte'
   import { app } from './lib/state.svelte'
 
-  // ?view=plugin: the VST3's window (one project, the plugin's);
-  // ?view=device: the strip Live's device view shows; else the whole app
-  // (also when the window is about as small as a device view).
-  const asked = new URLSearchParams(location.search).get('view')
-  const plugin = asked === 'plugin'
-  let height = $state(window.innerHeight)
-  let device = $derived(asked === 'device' || (asked !== 'app' && !plugin && height < 260))
+  // ?view=plugin: the VST3's window (one project, the plugin's); else the
+  // whole app.
+  const plugin = new URLSearchParams(location.search).get('view') === 'plugin'
 
   $effect(() => {
     if (!plugin) app.start() // (the plugin view opens its own project)
     // While the page is visible, the status follows what you save in Live.
     const timer = setInterval(() => {
       app.now = new Date()
-      if (document.visibilityState === 'visible') app.poll(device) // (the device follows the set open in Live)
+      if (document.visibilityState === 'visible') app.poll()
     }, 5000)
     // Shown again, or clicked into (a plug-in's window behind Live's is
     // "hidden" to the page): read the project at once.
@@ -35,12 +30,8 @@
   })
 </script>
 
-<svelte:window bind:innerHeight={height} />
-
 {#if plugin}
   <PluginView />
-{:else if device}
-  <DeviceView />
 {:else}
   <div class="shell">
     <Sidebar />

@@ -1,14 +1,17 @@
 <script lang="ts">
+  import BackupDialog from './BackupDialog.svelte'
   import MergeDialog from './MergeDialog.svelte'
   import { api } from './api'
   import { branchColors } from './graph'
   import { ago, short, title } from './format'
   import { AppState, app } from './state.svelte'
+  import type { Branch } from './types'
 
   let name = $state('')
   let older = $derived(app.status?.on_older_version ?? false)
   const needLatest = 'You’re on an older version: go back to the latest, or start a branch from here, first'
   let merging = $state('')
+  let backingUp = $state<Branch | null>(null)
 
   async function create(e: Event) {
     e.preventDefault()
@@ -56,19 +59,26 @@
             {#if b.latest}{short(b.head)} · {title(b.latest.message)} · {ago(b.latest.time, app.now)}{:else}no versions yet{/if}
           </div>
         </div>
+        <div class="actions">
+          <button onclick={() => (backingUp = b)} disabled={!!app.working || !b.head}
+            title="Save this branch's latest version as a Live Set you can open any time">Back up…</button>
         {#if !b.current}
-          <div class="actions">
             <button onclick={() => switchTo(b.name)} disabled={!!app.working || !b.head || older}
               title={older ? needLatest : undefined}>Switch</button>
             <button onclick={() => (merging = b.name)} disabled={!!app.working || !b.head || older}
               title={older ? needLatest : undefined}>Merge into {app.branch}</button>
             {#if b.name !== 'main'}<button class="ghost" title="Archive" onclick={() => archive(b.name)}>⋯</button>{/if}
-          </div>
         {/if}
+        </div>
       </li>
     {/each}
   </ul>
 </section>
+
+{#if backingUp}
+  <BackupDialog ref={backingUp.name} id={backingUp.head} message={backingUp.latest?.message ?? ''} branch={backingUp.name}
+    onclose={() => (backingUp = null)} />
+{/if}
 
 {#if merging}
   <MergeDialog branch={merging} onclose={() => (merging = '')} />

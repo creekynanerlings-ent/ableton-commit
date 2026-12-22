@@ -1,12 +1,14 @@
 <script lang="ts">
   // The files changed since the version the project is on: sets unfold into
   // what changed in them.
+  import FileHistory from './FileHistory.svelte'
   import SetChanges from './SetChanges.svelte'
   import { WEIGHT_LABEL } from './format'
   import type { Change } from './types'
 
   let { changes, ondiscard }: { changes: Change[]; ondiscard?: (c: Change) => void } = $props()
   let open = $state<Record<string, boolean>>({})
+  let historyOf = $state('') // the file whose earlier versions show
 
   const LETTER: Record<string, string> = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R', untracked: 'U' }
 </script>
@@ -26,10 +28,15 @@
           <span class="letter {c.status}">{LETTER[c.status] ?? '?'}</span>
           <span class="path">
             {#if c.from}<span class="faint">{c.from} → </span>{/if}{c.path}
+            {#if c.live}<span class="faint live" title="The Live that last saved it">· saved with {c.live.replace(/^Ableton /, '')}</span>{/if}
           </span>
         </button>
         {#if c.weight}
           <span class="weight {c.weight}" title="The biggest kind of change in the set">{WEIGHT_LABEL[c.weight]}</span>
+        {/if}
+        {#if c.status !== 'added' && c.status !== 'untracked'}
+          <button class="ghost hist" aria-expanded={historyOf === c.path} title="The versions that changed this file"
+            onclick={() => (historyOf = historyOf === c.path ? '' : c.path)}>History</button>
         {/if}
         {#if ondiscard}
           <button class="ghost discard" title="Throw this change away" onclick={() => ondiscard(c)}>Discard</button>
@@ -38,11 +45,24 @@
       {#if isSet && open[c.path]}
         <div class="detail"><SetChanges lines={c.set_changes} /></div>
       {/if}
+      {#if historyOf === c.path}
+        <FileHistory path={c.from || c.path} />
+      {/if}
     </li>
   {/each}
 </ul>
 
 <style>
+  .live {
+    margin-left: 6px;
+    font-size: var(--fs-xs);
+  }
+
+  .hist {
+    font-size: var(--fs-xs);
+    padding: 2px 6px;
+  }
+
   .changes {
     list-style: none;
     margin: 0;

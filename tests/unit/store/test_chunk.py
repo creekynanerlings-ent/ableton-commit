@@ -2,7 +2,6 @@
 # Go math/rand data; here the golden file has pieces Go cut from data both
 # languages can make (conftest.stream).
 import io
-import os
 
 import pytest
 from hypothesis import given, settings
@@ -78,7 +77,7 @@ def test_list_file(tmp_path):
 
 def test_parse_rejects_bad_sizes():
     h = "a" * 64
-    for bad in (f"0", f"-1", f"{(1 << 30) + 1}", "x"):
+    for bad in ("0", "-1", f"{(1 << 30) + 1}", "x"):
         with pytest.raises(ValueError):
             chunk.parse(f"r3v-chunks 1 fastcdc-gear\n{h} {bad}\n".encode())
 

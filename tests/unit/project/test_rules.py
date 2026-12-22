@@ -1,6 +1,5 @@
 # Ported from R3V internal/profile/profile_test.go (the parts this port has),
 # plus Go's path.Match rules.
-import os
 
 import pytest
 

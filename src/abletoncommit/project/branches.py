@@ -21,7 +21,7 @@ from ..merge.textmerge import hunks as text_hunks
 from ..store import manifest as mf
 from ..store.manifest import FileEntry, Manifest
 from ..store.store import write_atomic
-from .repo import Change, Dirty, NothingToSnapshot, OlderVersion, R3VError, is_set, now_rfc3339, short
+from .repo import Change, Dirty, NothingToSnapshot, R3VError, is_set, now_rfc3339
 
 BRANCHES_DIR = "branches"
 ARCHIVED_DIR = "branches-archived"

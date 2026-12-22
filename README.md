@@ -5,8 +5,8 @@ history, branches, and merges of Live Sets setting by setting. A Python port of
 [R3V](https://github.com/nonlabhq/r3v) that keeps R3V's on-disk format: R3V
 and Ableton Commit read and write the same `.r3v` folder.
 
-Work in progress: the command line, the app and the Max for Live device
-are built; teams (sharing projects) are next.
+Work in progress: the command line, the app and the VST3 plug-in are
+built; teams (sharing projects) are next.
 
 **New here, or not a programmer?** Read the [User Guide](docs/user-guide.md):
 installing, adding the plug-in to a song, saving versions, going back,
@@ -21,7 +21,10 @@ acm init                          # start tracking this project
 acm status                        # what changed: files, and in sets tracks, devices, clips
 acm commit -m "added drums"       # commit a version
 acm log                           # versions, newest first
+acm log --file Song.als           # the versions that changed one file (through moves)
+acm show HEAD~1                   # what a version changed, file by file
 acm diff                          # what changed in each file
+acm check                         # sets, the Live that saved them, plugins, where samples are
 
 acm branch new chorus-idea        # try something on a branch (changes come along)
 acm switch main                   # back to main: changes on the branch are parked
@@ -30,7 +33,10 @@ acm merge chorus-idea --strategy both   # keep both where you both changed a tra
 acm undo HEAD~1                   # a new version taking back what one version changed
 acm goto HEAD~2                   # the project as it was two versions ago
 acm goto latest                   # and back
-acm export HEAD~2 "../Old Mix Project"  # a version as a project of its own
+acm keep -m "the old mix was better"   # (on an older version) make it the latest again
+acm backup HEAD~2                 # that version's set, saved in vc-backups/
+acm backup main --collect         # main's latest as a project of its own, samples copied in
+acm export HEAD~2                 # the same as backup --collect
 ```
 
 ## The app
@@ -40,9 +46,8 @@ acm serve --open                  # http://127.0.0.1:8765 in your browser
 ```
 
 Your projects, what changed in them (sets: tracks, devices, clips), a commit
-box, the history (go back to a version, or open it as a copy), branches and
-merges with a choice for each track both sides changed. `?view=device` is
-the small strip the Max for Live device will show inside Live.
+box, the history (go back to a version, or back it up as a set), branches and
+merges with a choice for each setting both sides changed.
 
 ## Inside Live: the plug-in
 
@@ -71,9 +76,6 @@ Live's VST3 system folders must be on (Preferences > Plug-Ins, the default).
 The installers are unsigned for now: a downloaded one needs right-click >
 Open on macOS, "Run anyway" on Windows.
 
-The Max for Live device (`acm device install`) still works, but the plug-in
-replaces it.
-
 Every command takes `--json` (one object on stdout, with R3V's fields and
 error codes). Commands that rewrite files refuse while Live has one of the
 project's sets open (`set_open_in_live`); on macOS telling which set is
@@ -83,11 +85,16 @@ Live counts.
 Branches are kept on this computer (`.r3v/branches`); R3V keeps them in a
 team's storage, which Ableton Commit doesn't connect to yet.
 
+Backups saved with `acm backup` go in the project's `vc-backups/` folder,
+which Ableton Commit leaves out of versions (as Live's `Backup/`); R3V itself
+doesn't know that folder and would list its files as new.
+
 ## Development
 
 ```sh
 git submodule update --init          # upstream/r3v: the Go original (spec + test oracle)
 uv sync
+uv run ruff check src tests          # lint
 uv run pytest -n auto                # unit, golden and format tests
 (cd upstream/r3v && go build -o ../../bin/r3v ./cmd/r3v) && uv run pytest -m oracle   # against Go R3V
 ```

@@ -1,4 +1,4 @@
-"""Output for programs (the app, the Max for Live device, AI agents): with
+"""Output for programs (the app and the plugin, AI agents): with
 --json a command prints one JSON object on stdout and nothing else:
 
     {"schema": 1, "ok": true, "command": "status", "result": {...}}
@@ -15,10 +15,10 @@ from __future__ import annotations
 import sys
 
 from .. import gojson
+from ..diff.weight import track_weight  # noqa: F401  (re-exported for commands)
 from ..store import manifest as mf
 from ..store.blob import NewerFormatError as BlobNewer
 from ..store.manifest import Manifest
-from ..diff.weight import track_weight  # noqa: F401  (re-exported for commands)
 
 SCHEMA = 1
 

@@ -59,7 +59,7 @@ ABLETON = Preset(
     name="ableton",
     tool="Ableton Live",
     detect=["Ableton Project Info/", "*.als"],
-    ignore=["/Backup/", "*.asd"],
+    ignore=["/Backup/", "/vc-backups/", "*.asd"],
     handlers=[Handler(files=["*.als"], merge="ableton-set", samples="ableton")],
     running="ableton-live",
     kinds={

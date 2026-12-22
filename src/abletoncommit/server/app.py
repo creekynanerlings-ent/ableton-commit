@@ -1,5 +1,5 @@
 """The app's server: the web page (built from ui/ with Node) and a JSON API on
-127.0.0.1, for a browser and the Max for Live device.
+127.0.0.1, for a browser and the plugin.
 
 Each API route runs the matching `acm ... --json` command in this process,
 so a route answers exactly what the command line does; errors keep their
@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import webbrowser
+from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
@@ -30,7 +31,8 @@ from urllib.parse import parse_qs, urlparse
 from .. import __version__
 from ..cli import main as climain
 from ..platform import livecheck
-from . import livehandoff, registry
+from ..project import R3VError, Repo
+from . import backupjobs, livehandoff, registry
 
 HTTP_STATUS = {"usage": 400, "not_a_project": 404, "merge_conflict": 409, "set_open_in_live": 423,
                "project_busy": 503}
@@ -66,6 +68,7 @@ class API:
     def __init__(self, port: int = 0, handoffs: livehandoff.HandOffs | None = None) -> None:
         self.port = port
         self.handoffs = handoffs or livehandoff.HandOffs(run_cli)
+        self.backups = backupjobs.BackupJobs()
         self.routes = {
             ("GET", "/api/version"): self.version,
             ("GET", "/api/projects"): self.projects,
@@ -79,7 +82,6 @@ class API:
                                                          *(["--all"] if q.get("all") else []),
                                                          *([q["branch"]] if q.get("branch") else [])]),
             ("GET", "/api/branches"): self.cmd(lambda q, b: ["branch"]),
-            ("GET", "/api/parked"): self.cmd(lambda q, b: ["parked"]),
             ("GET", "/api/diff"): self.cmd(lambda q, b: ["diff", *(["--from", q["from"]] if q.get("from") else []),
                                                           *(["--to", q["to"]] if q.get("to") else [])]),
             ("GET", "/api/merge/preview"): self.cmd(lambda q, b: ["merge", _need(q, "branch"), "--preview"]),
@@ -94,8 +96,14 @@ class API:
                                                            *_resolutions(b)]),
             ("POST", "/api/discard"): self.cmd(lambda q, b: ["discard", *[str(p) for p in b.get("paths", [])],
                                                             *_force(b)]),
-            ("POST", "/api/export"): self.cmd(lambda q, b: ["export", _need(b, "ref"),
-                                                           *([b["folder"]] if b.get("folder") else [])]),
+            ("GET", "/api/show"): self.cmd(lambda q, b: ["show", _need(q, "ref")]),
+            ("GET", "/api/file-history"): self.cmd(lambda q, b: ["log", "--file", _need(q, "file")]),
+            ("GET", "/api/check"): self.cmd(lambda q, b: ["check"]),
+            ("POST", "/api/keep"): self.cmd(lambda q, b: ["keep", "-m", _need(b, "message")]),
+            ("POST", "/api/backup"): self.backup,
+            ("GET", "/api/backup/size"): self.backup_size,
+            ("GET", "/api/backup/job"): self.backup_job,
+            ("POST", "/api/backup/stop"): self.backup_stop,
             ("POST", "/api/open"): self.open_file,
             ("POST", "/api/live-action"): self.live_action,
             ("GET", "/api/live-action"): self.live_action_state,
@@ -164,10 +172,12 @@ class API:
         root = _project(_need(b, "project"))
         rel = str(b.get("path", ""))
         target = os.path.realpath(os.path.join(root, *rel.split("/"))) if rel else root
-        if b.get("absolute"):  # an exported copy next to the project
+        if b.get("absolute"):  # an exported copy next to the project, or a set in it
             target = os.path.realpath(str(b["absolute"]))
-            if os.path.dirname(target) != os.path.dirname(os.path.realpath(root)):
-                return 400, _error("usage", "only a folder next to the project can be opened")
+            beside = os.path.dirname(os.path.realpath(root))
+            copy = target if os.path.isdir(target) else os.path.dirname(target)
+            if os.path.dirname(copy) != beside or (copy != target and not target.lower().endswith(".als")):
+                return 400, _error("usage", "only a copy next to the project, or a set in it, can be opened")
         elif not (target == os.path.realpath(root) or target.startswith(os.path.realpath(root) + os.sep)):
             return 400, _error("usage", "that is outside the project")
         if not os.path.exists(target):
@@ -201,7 +211,48 @@ class API:
         stopped = self.handoffs.stop(_project(_need(b, "project")))
         return 200, {"ok": True, "result": {"stopped": stopped}}
 
+    # --- backups ---
+
+    def backup(self, q, b):
+        """Just the set: written now (acm backup). With every sample
+        collected in: started in the background (202); the page follows it
+        with GET /api/backup/job."""
+        project = _project(_need(b, "project"))
+        ref = _need(b, "ref")
+        if not b.get("collect"):
+            code, env = run_cli(["-C", project, "backup", ref])
+            return _status_of(env), env
+        try:
+            job = self.backups.start(project, ref)
+        except RuntimeError as e:
+            return 409, _error("busy", str(e))
+        return 202, {"ok": True, "result": job.public()}
+
+    def backup_size(self, q, b):
+        """How much a backup with every sample copies."""
+        project = _project(q.get("project", ""))
+        try:
+            return 200, {"ok": True, "result": Repo.open(project).export_size(_need(q, "ref"))}
+        except R3VError as e:
+            return 404, _error("error", str(e))
+
+    def backup_job(self, q, b):
+        project = _project(q.get("project", ""))
+        if q.get("seen"):
+            self.backups.seen(project)
+        job = self.backups.get(project)
+        return 200, {"ok": True, "result": None if job is None or job.seen else job.public()}
+
+    def backup_stop(self, q, b):
+        return 200, {"ok": True, "result": {"stopped": self.backups.stop(_project(_need(b, "project")))}}
+
     # --- helpers ---
+
+    def busy(self) -> bool:
+        """Work still running (a backup copying, Live handing a set over):
+        the engine must not stop for being idle while it does."""
+        return (any(j.state == "copying" for j in list(self.backups.jobs.values()))
+                or any(j.state in livehandoff.ACTIVE for j in list(self.handoffs.jobs.values())))
 
     def cmd(self, argv):
         """A route that runs a command in the project the query names."""
@@ -407,15 +458,17 @@ def make_server(port: int = 8765, idle_exit: float = 0) -> ThreadingHTTPServer:
     handler.port = api.port = server.server_address[1]  # (port 0: the one picked)
     server.last_request = time.monotonic()
     if idle_exit > 0:
-        threading.Thread(target=_stop_when_idle, args=(server, idle_exit), daemon=True).start()
+        threading.Thread(target=_stop_when_idle, args=(server, idle_exit, api.busy), daemon=True).start()
     return server
 
 
-def _stop_when_idle(server: ThreadingHTTPServer, idle: float) -> None:
+def _stop_when_idle(server: ThreadingHTTPServer, idle: float, busy: Callable[[], bool] = lambda: False) -> None:
     step = min(1.0, idle / 4)
     while True:
         time.sleep(step)
-        if time.monotonic() - server.last_request >= idle:
+        if busy():  # (a copy or hand-off running counts as being used)
+            server.last_request = time.monotonic()
+        elif time.monotonic() - server.last_request >= idle:
             server.shutdown()
             return
 
