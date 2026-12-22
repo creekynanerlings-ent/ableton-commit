@@ -20,7 +20,7 @@ jobs:
 
   ui:
     # The app's page (Node): types, tests, and the build committed in
-    # src/abletoncommit/server/web is what the sources make.
+    # src/dawcommit/server/web is what the sources make.
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -37,7 +37,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: the committed build is current
-        run: git diff --exit-code -- ../src/abletoncommit/server/web
+        run: git diff --exit-code -- ../src/dawcommit/server/web
 
   plugin:
     # The VST3: the frozen engine, the plug-in around it, its unit tests,
@@ -63,11 +63,11 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup --no-progress -y
-          $v = (Select-String -Path src\abletoncommit\__init__.py -Pattern '^__version__ = "(.+)"').Matches[0].Groups[1].Value
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" installer\windows\acm.iss
+          $v = (Select-String -Path src\dawcommit\__init__.py -Pattern '^__version__ = "(.+)"').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" installer\windows\dcm.iss
       - uses: actions/upload-artifact@v7
         with:
-          name: ableton-commit-${{ runner.os }}
+          name: daw-commit-${{ runner.os }}
           path: dist/
 
   oracle:

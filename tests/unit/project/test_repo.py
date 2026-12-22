@@ -8,8 +8,8 @@ import threading
 
 import pytest
 
-from abletoncommit.als.als import LiveSet
-from abletoncommit.project import (
+from dawcommit.als.als import LiveSet
+from dawcommit.project import (
     Busy,
     Dirty,
     NothingToSnapshot,
@@ -20,9 +20,9 @@ from abletoncommit.project import (
     SwitchUnfinished,
     UnknownKind,
 )
-from abletoncommit.project.checkout import SWITCHING_FILE
-from abletoncommit.store import manifest as mf
-from abletoncommit.store.manifest import Manifest
+from dawcommit.project.checkout import SWITCHING_FILE
+from dawcommit.store import manifest as mf
+from dawcommit.store.manifest import Manifest
 
 from ...conftest import LIVE, assert_clean, read, write
 
@@ -405,7 +405,7 @@ def test_go_reads_and_writes_same_layout(repo):
 
 
 def test_set_details_skip_unreadable_sets_but_not_bugs(repo, monkeypatch):
-    from abletoncommit.project import status as repomod
+    from dawcommit.project import status as repomod
 
     m = repo.snapshot("one")
     old = m.file_map()["Song.als"].hash

@@ -42,7 +42,7 @@ def cmd_branch(args, out: o.Out) -> int:
             out.result("branch", {"branches": bs}, text)
         return 0
     if len(names) != 1:
-        raise o.usage(f"usage: acm branch {op} NAME")
+        raise o.usage(f"usage: dcm branch {op} NAME")
     name = names[0]
     with Session(args, out, True, "branch") as r:
         if op == "new":
@@ -84,7 +84,7 @@ def _move_text(out: o.Out, res: dict) -> None:
     if res.get("restored"):
         out.text(f"  brought back the changes parked here ({res['restored']['files']} file(s))")
     if res.get("waiting"):
-        out.text("  changes parked here need choices: acm parked bring " + res["waiting"]["branch"])
+        out.text("  changes parked here need choices: dcm parked bring " + res["waiting"]["branch"])
     for n in res["relinked"]:
         out.text("  relinked " + n)
 
@@ -208,7 +208,7 @@ def cmd_parked(args, out: o.Out) -> int:
                                           + f"  {p['files']} file(s) since {p['since']}" for p in ps], "nothing parked"))
         return 0
     if not args.place:
-        raise o.usage(f"usage: acm parked {args.op} BRANCH[@VERSION]")
+        raise o.usage(f"usage: dcm parked {args.op} BRANCH[@VERSION]")
     with Session(args, out, True, "parked") as r:
         branch, at = _place(args.place, r)
         if args.op == "discard":

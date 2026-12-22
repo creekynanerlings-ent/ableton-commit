@@ -3,9 +3,9 @@
 import gzip
 import os
 
-from abletoncommit.project import Repo
-from abletoncommit.project.checkout import EXTERNAL_DIR
-from abletoncommit.project.inventory import inventory
+from dawcommit.project import Repo
+from dawcommit.project.checkout import EXTERNAL_DIR
+from dawcommit.project.inventory import inventory
 
 from ...conftest import write
 

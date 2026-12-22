@@ -23,7 +23,7 @@
 extern char** environ;
 #endif
 
-namespace acm {
+namespace dcm {
 
 std::string percentEncode(const std::string& s)
 {
@@ -80,16 +80,16 @@ std::vector<std::string> engineCandidates(const std::string& resources, const st
         out.push_back(envEngine);
 #ifdef _WIN32
     if (!resources.empty())
-        out.push_back(join(join(resources, "engine"), "acm.exe"));
+        out.push_back(join(join(resources, "engine"), "dcm.exe"));
     if (!home.empty())
-        out.push_back(join(join(join(home, ".local"), "bin"), "acm.exe"));
+        out.push_back(join(join(join(home, ".local"), "bin"), "dcm.exe"));
 #else
     if (!resources.empty())
-        out.push_back(join(join(resources, "engine"), "acm"));
+        out.push_back(join(join(resources, "engine"), "dcm"));
     if (!home.empty())
-        out.push_back(join(join(join(home, ".local"), "bin"), "acm"));
-    out.push_back("/opt/homebrew/bin/acm");
-    out.push_back("/usr/local/bin/acm");
+        out.push_back(join(join(join(home, ".local"), "bin"), "dcm"));
+    out.push_back("/opt/homebrew/bin/dcm");
+    out.push_back("/usr/local/bin/dcm");
 #endif
     return out;
 }
@@ -301,17 +301,17 @@ std::string engineLogFile()
 #ifdef _WIN32
     wchar_t buf[MAX_PATH];
     if (SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, buf) == S_OK)
-        return narrow(buf) + "\\Ableton Commit\\engine.log";
+        return narrow(buf) + "\\DAW Commit\\engine.log";
     return {};
 #else
     auto home = homeFolder();
-    return home.empty() ? std::string() : home + "/Library/Logs/Ableton Commit/engine.log";
+    return home.empty() ? std::string() : home + "/Library/Logs/DAW Commit/engine.log";
 #endif
 }
 
 std::string bundleResources()
 {
-    // This module's file: .../Ableton Commit.vst3/Contents/<MacOS|x86_64-win>/<binary>
+    // This module's file: .../DAW Commit.vst3/Contents/<MacOS|x86_64-win>/<binary>
     std::string self;
 #ifdef _WIN32
     HMODULE mod = nullptr;
@@ -337,4 +337,4 @@ std::string bundleResources()
     return join(self, "Resources");
 }
 
-} // namespace acm
+} // namespace dcm

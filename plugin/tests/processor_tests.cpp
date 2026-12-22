@@ -19,7 +19,7 @@ namespace {
 template <typename T>
 void passThrough(int32 sampleSize, SpeakerArrangement arr, int32 channels, int32 frames)
 {
-    acm::Processor p;
+    dcm::Processor p;
     HostApplication host;
     REQUIRE(p.initialize(&host) == kResultOk);
     SpeakerArrangement in = arr, out = arr;
@@ -77,7 +77,7 @@ TEST_CASE("audio passes through untouched")
 
 TEST_CASE("buses: mono or stereo, the same in and out; no latency")
 {
-    acm::Processor p;
+    dcm::Processor p;
     HostApplication host;
     p.initialize(&host);
     SpeakerArrangement stereo = SpeakerArr::kStereo, mono = SpeakerArr::kMono, surround = SpeakerArr::k51;
@@ -90,21 +90,21 @@ TEST_CASE("buses: mono or stereo, the same in and out; no latency")
 
 TEST_CASE("the project goes in the state Live saves, and comes back")
 {
-    acm::Processor p;
+    dcm::Processor p;
     HostApplication host;
     p.initialize(&host);
     // The window tells the processor (as Controller::setProject does).
     HostMessage msg;
-    msg.setMessageID(acm::kProjectMessage);
+    msg.setMessageID(dcm::kProjectMessage);
     std::string folder = "/Users/yi/Music/Song Project";
-    msg.getAttributes()->setBinary(acm::kProjectAttr, folder.data(), static_cast<uint32>(folder.size()));
+    msg.getAttributes()->setBinary(dcm::kProjectAttr, folder.data(), static_cast<uint32>(folder.size()));
     CHECK(p.notify(&msg) == kResultOk);
     CHECK(p.state().project == folder);
 
     MemoryStream saved;
     REQUIRE(p.getState(&saved) == kResultOk);
     saved.seek(0, IBStream::kIBSeekSet, nullptr);
-    acm::Processor q;
+    dcm::Processor q;
     q.initialize(&host);
     CHECK(q.setState(&saved) == kResultOk);
     CHECK(q.state().project == folder);

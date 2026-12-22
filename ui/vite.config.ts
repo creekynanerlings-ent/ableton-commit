@@ -1,13 +1,13 @@
 import { defineConfig } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 
-// Built into the Python package: `acm serve` serves it. While developing,
-// `npm run dev` proxies the API to a running `acm serve`.
+// Built into the Python package: `dcm serve` serves it. While developing,
+// `npm run dev` proxies the API to a running `dcm serve`.
 export default defineConfig({
   plugins: [svelte()],
   base: './',
   build: {
-    outDir: '../src/abletoncommit/server/web',
+    outDir: '../src/dawcommit/server/web',
     emptyOutDir: true,
     target: 'es2020', // Max's jweb (Chromium) and current browsers
   },

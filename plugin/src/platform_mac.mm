@@ -3,7 +3,7 @@
 
 #import <Cocoa/Cocoa.h>
 
-namespace acm::platform {
+namespace dcm::platform {
 
 void attach(void* parent, void* child, int width, int height)
 {
@@ -49,4 +49,4 @@ std::string chooseFolder(void*, const std::string& start)
     }
 }
 
-} // namespace acm::platform
+} // namespace dcm::platform

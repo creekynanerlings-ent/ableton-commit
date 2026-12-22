@@ -2,11 +2,11 @@
 
 #include "choc/text/choc_JSON.h"
 
-namespace acm {
+namespace dcm {
 
 std::string encodeState(const State& s)
 {
-    auto v = choc::value::createObject("AbletonCommit");
+    auto v = choc::value::createObject("DAWCommit");
     v.addMember("project", s.project);
     return choc::json::toString(v);
 }
@@ -26,4 +26,4 @@ std::optional<State> decodeState(const std::string& bytes)
     }
 }
 
-} // namespace acm
+} // namespace dcm

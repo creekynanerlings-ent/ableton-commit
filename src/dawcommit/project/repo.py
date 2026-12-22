@@ -60,7 +60,7 @@ class NotRepo(R3VError):
     code = "not_a_project"
 
     def __init__(self) -> None:
-        super().__init__("not a r3v project (run `acm init` in an Ableton project folder)")
+        super().__init__("not a r3v project (run `dcm init` in an Ableton project folder)")
 
 
 class UnknownKind(R3VError):
@@ -317,7 +317,7 @@ class _Base:
         v = p.needs_newer(R3V_COMPATIBLE)
         if v:
             raise BadRules(f"this project's .r3v.yaml needs R3V {v} or later; "
-                           f"Ableton Commit reads R3V {R3V_COMPATIBLE}'s: update Ableton Commit first")
+                           f"DAW Commit reads R3V {R3V_COMPATIBLE}'s: update DAW Commit first")
 
     # --- HEAD, branch ---
 

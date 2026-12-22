@@ -87,7 +87,7 @@ class LogMixin:
                                                    (m.time == nxt.time and m.id > nxt.id)):
                     nxt = m
             if nxt is None:  # (each version listed waits for a newer one: a loop)
-                raise R3VError("the history goes round in a loop: run acm verify")
+                raise R3VError("the history goes round in a loop: run dcm verify")
             out.append(nxt)
             del all_[nxt.id]
             for p in nxt.parents or []:

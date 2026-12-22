@@ -17,7 +17,7 @@
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="handoff-title">
       <h2 id="handoff-title">{app.asking.what}: Live closes “{app.asking.set}” for a moment</h2>
       <p>
-        Live has the set open and would save over the files, so Live closes it, Ableton Commit does this, and Live
+        Live has the set open and would save over the files, so Live closes it, DAW Commit does this, and Live
         opens the set again. Playback stops.
       </p>
       <SaveAdvice action={app.asking.action} set={app.asking.set} />

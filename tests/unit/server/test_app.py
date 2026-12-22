@@ -1,4 +1,4 @@
-# The app's server: each route answers what the matching `acm --json`
+# The app's server: each route answers what the matching `dcm --json`
 # command does, errors map to HTTP statuses, and only this computer's own
 # page can change anything.
 import http.client
@@ -12,10 +12,10 @@ from urllib.parse import quote
 
 import pytest
 
-from abletoncommit.cli import main as climain
-from abletoncommit.platform import livecheck
-from abletoncommit.server import app as appmod
-from abletoncommit.server import registry
+from dawcommit.cli import main as climain
+from dawcommit.platform import livecheck
+from dawcommit.server import app as appmod
+from dawcommit.server import registry
 
 from ...conftest import LIVE, write
 
@@ -204,15 +204,15 @@ def test_live_and_open(client, proj, monkeypatch):
 def test_page_and_its_assets(client, tmp_path, monkeypatch):
     web = tmp_path / "web"
     (web / "assets").mkdir(parents=True)
-    (web / "index.html").write_text("<!doctype html><title>Ableton Commit</title>")
+    (web / "index.html").write_text("<!doctype html><title>DAW Commit</title>")
     (web / "assets" / "app.js").write_text("console.log(1)")
     monkeypatch.setattr(appmod, "web_root", lambda: str(web))
     status, body = client.req("GET", "/")
-    assert status == 200 and b"Ableton Commit" in body
+    assert status == 200 and b"DAW Commit" in body
     status, body = client.req("GET", "/assets/app.js")
     assert body == b"console.log(1)"
     status, body = client.req("GET", "/history")  # the page's own views
-    assert b"Ableton Commit" in body
+    assert b"DAW Commit" in body
     status, body = client.req("GET", "/../../../etc/passwd")
     assert b"root:" not in body
     status, _ = client.req("POST", "/", {})
@@ -300,7 +300,7 @@ def test_no_idle_exit_by_default():
 def test_live_action_closes_switches_and_reopens(client, proj, monkeypatch):
     """From the plug-in: the set is open in Live; the engine moves Live to the
     placeholder, switches, and opens the set again."""
-    from abletoncommit.server import livehandoff
+    from dawcommit.server import livehandoff
 
     assert client.post("/api/commit", {"project": proj, "message": "v1"})[0] == 200
     assert client.post("/api/branch", {"project": proj, "op": "new", "name": "idea"})[0] == 200
@@ -377,7 +377,7 @@ def _follow_backup(client, proj):
 
 def test_backup_collect_can_be_stopped(client, proj, monkeypatch):
     """Stopping a long copy: the half-made copy is removed."""
-    from abletoncommit.project.checkout import CheckoutMixin
+    from dawcommit.project.checkout import CheckoutMixin
 
     client.post("/api/commit", {"project": proj, "message": "v"})
     real = CheckoutMixin.export

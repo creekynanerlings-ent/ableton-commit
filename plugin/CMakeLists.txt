@@ -1,6 +1,6 @@
-# Ableton Commit as a VST3 plug-in: audio passes through untouched; its
-# window shows the app (acm serve's page, ?view=plugin) in the system's web
-# view. The engine (acm, frozen by scripts/build_engine.py) goes inside the
+# DAW Commit as a VST3 plug-in: audio passes through untouched; its
+# window shows the app (dcm serve's page, ?view=plugin) in the system's web
+# view. The engine (dcm, frozen by scripts/build_engine.py) goes inside the
 # bundle, and the plug-in starts it when nothing answers on 127.0.0.1:8765.
 #
 #   uv run python scripts/build_engine.py
@@ -14,15 +14,15 @@ if(NOT DEFINED ENV{MACOSX_DEPLOYMENT_TARGET})
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "macOS deployment target")
 endif()
 
-# The version, from the one place it is written (src/abletoncommit/__init__.py).
-file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/../src/abletoncommit/__init__.py" _acm_version_line
+# The version, from the one place it is written (src/dawcommit/__init__.py).
+file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/../src/dawcommit/__init__.py" _dcm_version_line
      REGEX "^__version__ = \"[0-9.]+\"")
-string(REGEX REPLACE "^__version__ = \"([0-9.]+)\".*" "\\1" ACM_VERSION_FROM_PY "${_acm_version_line}")
-if(NOT ACM_VERSION_FROM_PY)
-    message(FATAL_ERROR "no __version__ in src/abletoncommit/__init__.py")
+string(REGEX REPLACE "^__version__ = \"([0-9.]+)\".*" "\\1" DCM_VERSION_FROM_PY "${_dcm_version_line}")
+if(NOT DCM_VERSION_FROM_PY)
+    message(FATAL_ERROR "no __version__ in src/dawcommit/__init__.py")
 endif()
 
-project(AbletonCommitPlugin VERSION ${ACM_VERSION_FROM_PY} LANGUAGES C CXX)
+project(DAWCommitPlugin VERSION ${DCM_VERSION_FROM_PY} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -35,8 +35,8 @@ include(FetchContent)
 # The SDK asks xcodebuild for Xcode's version, which a Mac with only the
 # Command Line Tools doesn't have: their compiler is the same, so say so.
 if(APPLE AND NOT DEFINED ENV{XCODE_VERSION})
-    execute_process(COMMAND xcodebuild -version RESULT_VARIABLE _acm_xcode OUTPUT_QUIET ERROR_QUIET)
-    if(NOT _acm_xcode EQUAL 0)
+    execute_process(COMMAND xcodebuild -version RESULT_VARIABLE _dcm_xcode OUTPUT_QUIET ERROR_QUIET)
+    if(NOT _dcm_xcode EQUAL 0)
         set(ENV{XCODE_VERSION} 16.0)
         set(XCODE_VERSION 16.0 CACHE STRING "Xcode version (Command Line Tools)" FORCE)
     endif()
@@ -73,21 +73,21 @@ FetchContent_MakeAvailable(vst3sdk choc doctest)
 smtg_enable_vst3_sdk()
 
 # The engine folder to put in the bundle (scripts/build_engine.py makes it).
-set(ACM_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../build/engine/acm" CACHE PATH "the frozen acm engine")
+set(DCM_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../build/engine/dcm" CACHE PATH "the frozen dcm engine")
 
 # --- the logic the tests cover, without the SDK's plug-in parts ---
-add_library(acm_core STATIC
+add_library(dcm_core STATIC
     src/engine.cpp
     src/state.cpp
 )
-target_include_directories(acm_core PUBLIC src ${choc_SOURCE_DIR})
+target_include_directories(dcm_core PUBLIC src ${choc_SOURCE_DIR})
 if(WIN32)
-    target_link_libraries(acm_core PUBLIC ws2_32 shell32)
-    target_compile_definitions(acm_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+    target_link_libraries(dcm_core PUBLIC ws2_32 shell32)
+    target_compile_definitions(dcm_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
 endif()
 
 # --- the plug-in ---
-set(target AbletonCommit)
+set(target DAWCommit)
 set(plugin_sources
     src/entry.cpp
     src/processor.cpp
@@ -100,14 +100,14 @@ elseif(WIN32)
     list(APPEND plugin_sources src/platform_win.cpp)
 endif()
 
-smtg_add_vst3plugin(${target} PACKAGE_NAME "Ableton Commit" SOURCES_LIST ${plugin_sources})
-target_link_libraries(${target} PRIVATE sdk acm_core)
-target_compile_definitions(${target} PRIVATE ACM_VERSION="${PROJECT_VERSION}")
+smtg_add_vst3plugin(${target} PACKAGE_NAME "DAW Commit" SOURCES_LIST ${plugin_sources})
+target_link_libraries(${target} PRIVATE sdk dcm_core)
+target_compile_definitions(${target} PRIVATE DCM_VERSION="${PROJECT_VERSION}")
 if(APPLE)
     target_link_libraries(${target} PRIVATE "-framework WebKit" "-framework Cocoa")
     smtg_target_set_bundle(${target}
-        BUNDLE_IDENTIFIER com.abletoncommit.vst3
-        COMPANY_NAME "Ableton Commit")
+        BUNDLE_IDENTIFIER com.creekynanerlings.dawcommit.vst3
+        COMPANY_NAME "Creeky Nanerlings Productions")
 elseif(WIN32)
     target_link_libraries(${target} PRIVATE ole32 shell32 user32 uuid)
 endif()
@@ -116,34 +116,34 @@ endif()
 # again (ad hoc) so macOS takes it as one. A target of its own that runs on
 # every build: as a post-build step it only ran when the plug-in relinked, so
 # a rebuilt engine didn't reach the bundle.
-get_target_property(ACM_PACKAGE ${target} SMTG_PLUGIN_PACKAGE_PATH)
-set(ACM_BUNDLE_STEPS)
-if(EXISTS "${ACM_ENGINE_DIR}")
-    list(APPEND ACM_BUNDLE_STEPS
-        COMMAND ${CMAKE_COMMAND} -E rm -rf "${ACM_PACKAGE}/Contents/Resources/engine"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory "${ACM_ENGINE_DIR}" "${ACM_PACKAGE}/Contents/Resources/engine")
+get_target_property(DCM_PACKAGE ${target} SMTG_PLUGIN_PACKAGE_PATH)
+set(DCM_BUNDLE_STEPS)
+if(EXISTS "${DCM_ENGINE_DIR}")
+    list(APPEND DCM_BUNDLE_STEPS
+        COMMAND ${CMAKE_COMMAND} -E rm -rf "${DCM_PACKAGE}/Contents/Resources/engine"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${DCM_ENGINE_DIR}" "${DCM_PACKAGE}/Contents/Resources/engine")
 else()
-    message(WARNING "No engine at ${ACM_ENGINE_DIR}: run scripts/build_engine.py first (the plug-in then looks for acm on its own)")
+    message(WARNING "No engine at ${DCM_ENGINE_DIR}: run scripts/build_engine.py first (the plug-in then looks for dcm on its own)")
 endif()
 if(APPLE)
-    list(APPEND ACM_BUNDLE_STEPS COMMAND codesign --force --deep --sign - "${ACM_PACKAGE}")
+    list(APPEND DCM_BUNDLE_STEPS COMMAND codesign --force --deep --sign - "${DCM_PACKAGE}")
 endif()
-if(ACM_BUNDLE_STEPS)
-    add_custom_target(acm_bundle ALL ${ACM_BUNDLE_STEPS}
+if(DCM_BUNDLE_STEPS)
+    add_custom_target(dcm_bundle ALL ${DCM_BUNDLE_STEPS}
         DEPENDS ${target}
         COMMENT "Putting the engine in the bundle and signing it")
 endif()
 
 # --- tests ---
 enable_testing()
-add_executable(acm_tests tests/tests.cpp tests/processor_tests.cpp src/processor.cpp
+add_executable(dcm_tests tests/tests.cpp tests/processor_tests.cpp src/processor.cpp
     ${vst3sdk_SOURCE_DIR}/public.sdk/source/common/memorystream.cpp)
-target_include_directories(acm_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)
-target_link_libraries(acm_tests PRIVATE acm_core sdk sdk_hosting)
+target_include_directories(dcm_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)
+target_link_libraries(dcm_tests PRIVATE dcm_core sdk sdk_hosting)
 if(APPLE)
-    target_link_libraries(acm_tests PRIVATE "-framework CoreFoundation")
+    target_link_libraries(dcm_tests PRIVATE "-framework CoreFoundation")
 endif()
-add_test(NAME unit COMMAND acm_tests)
+add_test(NAME unit COMMAND dcm_tests)
 if(TARGET validator)
-    add_test(NAME validator COMMAND validator "${ACM_PACKAGE}")
+    add_test(NAME validator COMMAND validator "${DCM_PACKAGE}")
 endif()

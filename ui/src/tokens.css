@@ -1,4 +1,4 @@
-/* Ableton Commit's look: purple. Every colour, size and radius the app uses,
+/* DAW Commit's look: purple. Every colour, size and radius the app uses,
    by role; components say var(--accent), never a value. Dark by default (it
    sits in Live, beside Live's own dark theme); light when the system asks
    for it, or data-theme="light". */

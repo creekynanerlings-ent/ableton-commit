@@ -9,8 +9,8 @@ import time
 
 import pytest
 
-from abletoncommit.store import store as st
-from abletoncommit.store.store import Store
+from dawcommit.store import store as st
+from dawcommit.store.store import Store
 
 
 def test_put_is_content_addressed_and_idempotent(tmp_path):

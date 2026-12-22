@@ -5,8 +5,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from abletoncommit.diff import textdiff
-from abletoncommit.diff.textdiff import diff, hunks, split
+from dawcommit.diff import textdiff
+from dawcommit.diff.textdiff import diff, hunks, split
 
 
 def check(a, b, ops) -> int:

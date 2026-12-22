@@ -8,8 +8,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from abletoncommit.store import blob
-from abletoncommit.store.blob import MAGIC
+from dawcommit.store import blob
+from dawcommit.store.blob import MAGIC
 
 
 def round_trip(tmp_path, name: str, content: bytes) -> blob.Encoded:

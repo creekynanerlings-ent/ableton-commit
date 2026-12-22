@@ -1,7 +1,7 @@
 """The app's server: the web page (built from ui/ with Node) and a JSON API on
 127.0.0.1, for a browser and the plugin.
 
-Each API route runs the matching `acm ... --json` command in this process,
+Each API route runs the matching `dcm ... --json` command in this process,
 so a route answers exactly what the command line does; errors keep their
 code, and the HTTP status follows it (usage 400, not_a_project 404,
 merge_conflict 409, set_open_in_live 423, project_busy 503, others 500).
@@ -41,11 +41,11 @@ MAX_BODY = 1 << 20
 
 def web_root() -> str:
     """The built page (ui/ built into the package's web folder)."""
-    return str(resources.files("abletoncommit.server") / "web")
+    return str(resources.files("dawcommit.server") / "web")
 
 
 def run_cli(args: list[str]) -> tuple[int, dict]:
-    """Runs `acm <args> --json` here; its exit status and JSON."""
+    """Runs `dcm <args> --json` here; its exit status and JSON."""
     out, err = io.StringIO(), io.StringIO()
     code = climain.main([*args, "--json"], out, err)
     try:
@@ -128,7 +128,7 @@ class API:
                 return _status_of(env), env
         if not os.path.isdir(os.path.join(path, ".r3v")):
             return 404, _error("not_a_project", f"{path} isn't tracked yet: add it with init",
-                               hint="tick “start tracking it” to run acm init there")
+                               hint="tick “start tracking it” to run dcm init there")
         registry.add(path)
         return 200, {"ok": True, "result": {"projects": registry.listed()}}
 
@@ -213,7 +213,7 @@ class API:
     # --- backups ---
 
     def backup(self, q, b):
-        """Just the set: written now (acm backup). With every sample
+        """Just the set: written now (dcm backup). With every sample
         collected in: started in the background (202); the page follows it
         with GET /api/backup/job."""
         project = _project(_need(b, "project"))
@@ -363,7 +363,7 @@ class Handler(BaseHTTPRequestHandler):
     api: API
     port: int
     server: EngineServer
-    server_version = "AbletonCommit/" + __version__
+    server_version = "DAWCommit/" + __version__
     timeout = 30  # a client that stops sending doesn't hold a connection open
 
     def log_message(self, fmt, *args) -> None:  # quiet: one line per error only
@@ -439,7 +439,7 @@ class Handler(BaseHTTPRequestHandler):
         if not target.startswith(root + os.sep) or not os.path.isfile(target):
             target = os.path.join(root, "index.html")  # the page handles its own views
         if not os.path.isfile(target):
-            data = (b"<!doctype html><meta charset=utf-8><title>Ableton Commit</title>"
+            data = (b"<!doctype html><meta charset=utf-8><title>DAW Commit</title>"
                     b"<p>The page isn't built: <code>cd ui && npm install && npm run build</code></p>")
             ctype = "text/html; charset=utf-8"
         else:
@@ -490,7 +490,7 @@ def _stop_when_idle(server: EngineServer, idle: float, busy: Callable[[], bool] 
 def serve(port: int = 8765, open_browser: bool = False, idle_exit: float = 0) -> None:  # pragma: no cover
     server = make_server(port, idle_exit)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"Ableton Commit at {url}  (Ctrl+C to stop)", flush=True)
+    print(f"DAW Commit at {url}  (Ctrl+C to stop)", flush=True)
     if open_browser:
         threading.Timer(0.3, webbrowser.open, (url,)).start()
     try:

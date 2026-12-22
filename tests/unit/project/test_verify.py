@@ -1,8 +1,8 @@
-# acm verify: the history on this computer read again, each kind of damage
+# dcm verify: the history on this computer read again, each kind of damage
 # reported (R3V internal/project/verify.go, its local part).
 import os
 
-from abletoncommit.project.verify import verify
+from dawcommit.project.verify import verify
 
 from ...conftest import write
 

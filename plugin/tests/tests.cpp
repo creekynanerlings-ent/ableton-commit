@@ -22,7 +22,7 @@
 #include <unistd.h>
 #endif
 
-using namespace acm;
+using namespace dcm;
 
 TEST_CASE("the page's address carries the project, encoded")
 {
@@ -46,24 +46,24 @@ TEST_CASE("the web view goes only to the engine")
 
 TEST_CASE("where the engine may be, in order")
 {
-    auto c = engineCandidates("/B/Contents/Resources", "/env/acm", "/home/yi");
+    auto c = engineCandidates("/B/Contents/Resources", "/env/dcm", "/home/yi");
     REQUIRE(c.size() >= 3);
-    CHECK(c[0] == "/env/acm");
+    CHECK(c[0] == "/env/dcm");
 #ifdef _WIN32
-    CHECK(c[1] == "/B/Contents/Resources\\engine\\acm.exe");
+    CHECK(c[1] == "/B/Contents/Resources\\engine\\dcm.exe");
 #else
-    CHECK(c[1] == "/B/Contents/Resources/engine/acm");
-    CHECK(c[2] == "/home/yi/.local/bin/acm");
+    CHECK(c[1] == "/B/Contents/Resources/engine/dcm");
+    CHECK(c[2] == "/home/yi/.local/bin/dcm");
 #endif
     CHECK(engineCandidates("", "", "").size() <= 2); // (only the fixed places)
 }
 
 TEST_CASE("findEngine takes the first file there")
 {
-    auto f = std::string("acm-test-engine.tmp");
+    auto f = std::string("dcm-test-engine.tmp");
     std::ofstream(f) << "x";
-    CHECK(findEngine({"/no/such/acm", f}) == f);
-    CHECK(findEngine({"/no/such/acm"}).empty());
+    CHECK(findEngine({"/no/such/dcm", f}) == f);
+    CHECK(findEngine({"/no/such/dcm"}).empty());
     std::remove(f.c_str());
 }
 
@@ -141,8 +141,8 @@ TEST_CASE("asking the engine")
 #ifndef _WIN32
 TEST_CASE("starting the engine runs it on its own, its output to the log")
 {
-    auto script = std::string("acm-test-start.sh");
-    auto log = std::string("acm-test-start.log");
+    auto script = std::string("dcm-test-start.sh");
+    auto log = std::string("dcm-test-start.log");
     std::remove(log.c_str());
     {
         std::ofstream f(script);

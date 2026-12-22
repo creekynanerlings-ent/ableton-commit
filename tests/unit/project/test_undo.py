@@ -5,9 +5,9 @@ import os
 
 import pytest
 
-from abletoncommit.als.als import LiveSet
-from abletoncommit.project import MergeConflict, MergeOptions, NothingToUndo, OlderVersion, R3VError, TouchedChanges
-from abletoncommit.project.verify import verify
+from dawcommit.als.als import LiveSet
+from dawcommit.project import MergeConflict, MergeOptions, NothingToUndo, OlderVersion, R3VError, TouchedChanges
+from dawcommit.project.verify import verify
 
 from ...conftest import assert_clean, read, write
 
@@ -142,6 +142,6 @@ def test_refusals(repo):
 
 
 def _db(v):
-    from abletoncommit.diff.diff import db_text as db
+    from dawcommit.diff.diff import db_text as db
 
     return db(v)

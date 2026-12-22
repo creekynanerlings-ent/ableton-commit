@@ -15,7 +15,7 @@ namespace choc::ui {
 class WebView;
 }
 
-namespace acm {
+namespace dcm {
 
 class Controller;
 
@@ -65,4 +65,4 @@ void detach(void* child);
 std::string chooseFolder(void* parent, const std::string& start);
 } // namespace platform
 
-} // namespace acm
+} // namespace dcm

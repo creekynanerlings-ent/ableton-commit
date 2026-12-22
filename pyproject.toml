@@ -1,9 +1,10 @@
 [project]
-name = "abletoncommit"
-dynamic = ["version"]  # (from src/abletoncommit/__init__.py: the one place it is written)
+name = "dawcommit"
+dynamic = ["version"]  # (from src/dawcommit/__init__.py: the one place it is written)
 description = "Version control for Ableton Live projects: a Python port of R3V"
 readme = "README.md"
 license = "Apache-2.0"
+authors = [{ name = "Creeky Nanerlings Productions" }]
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=2",
@@ -12,8 +13,11 @@ dependencies = [
     "zstandard>=0.23",
 ]
 
+[project.urls]
+Repository = "https://github.com/creekynanerlings-ent/daw-commit"
+
 [project.scripts]
-acm = "abletoncommit.cli.main:main"
+dcm = "dawcommit.cli.main:main"
 
 [dependency-groups]
 dev = [
@@ -31,7 +35,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.version]
-path = "src/abletoncommit/__init__.py"
+path = "src/dawcommit/__init__.py"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -44,7 +48,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["abletoncommit"]
+source = ["dawcommit"]
 
 [tool.ruff]
 line-length = 140
@@ -57,7 +61,7 @@ ignore = ["E741"]  # (l for a line, as R3V's Go names it)
 
 [tool.mypy]
 python_version = "3.11"
-files = ["src/abletoncommit"]
+files = ["src/dawcommit"]
 ignore_missing_imports = true
 warn_unused_ignores = true
 
@@ -66,7 +70,7 @@ warn_unused_ignores = true
 # those calls are checked. mypy files that under "misc" (self's type is a
 # subclass, not a parent, of the mixin): only that category is off here.
 [[tool.mypy.overrides]]
-module = ["abletoncommit.project.branches", "abletoncommit.project.checkout", "abletoncommit.project.commit",
-          "abletoncommit.project.log", "abletoncommit.project.merging", "abletoncommit.project.parking",
-          "abletoncommit.project.status", "abletoncommit.project.undo"]
+module = ["dawcommit.project.branches", "dawcommit.project.checkout", "dawcommit.project.commit",
+          "dawcommit.project.log", "dawcommit.project.merging", "dawcommit.project.parking",
+          "dawcommit.project.status", "dawcommit.project.undo"]
 disable_error_code = ["misc"]

@@ -5,13 +5,13 @@ import json
 
 import pytest
 
-from abletoncommit import gojson
-from abletoncommit.als import als as alsmod
-from abletoncommit.als.als import LiveSet, creator_of, device_label, is_pointee_tag
-from abletoncommit.als.fingerprint import fingerprint
-from abletoncommit.als.overview import overview, time_signature
-from abletoncommit.als.validate import repr_ints, repr_strings, validate
-from abletoncommit.als.xmltree import parse
+from dawcommit import gojson
+from dawcommit.als import als as alsmod
+from dawcommit.als.als import LiveSet, creator_of, device_label, is_pointee_tag
+from dawcommit.als.fingerprint import fingerprint
+from dawcommit.als.overview import overview, time_signature
+from dawcommit.als.validate import repr_ints, repr_strings, validate
+from dawcommit.als.xmltree import parse
 
 from ...conftest import UPSTREAM
 

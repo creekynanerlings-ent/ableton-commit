@@ -1,6 +1,6 @@
 <script lang="ts">
   // The versions of this branch that added, changed, moved or deleted one
-  // file, newest first, following it back through moves (acm log --file).
+  // file, newest first, following it back through moves (dcm log --file).
   import { api } from './api'
   import { ago, short, title } from './format'
   import { app } from './state.svelte'

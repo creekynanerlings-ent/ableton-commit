@@ -31,7 +31,7 @@ from typing import Callable
 
 from ..platform import livecheck, opening
 
-PLACEHOLDER = "Ableton Commit – switching.als"
+PLACEHOLDER = "DAW Commit – switching.als"
 # Seconds the project's sets must stay unchanged before the action runs.
 SETTLE = 3.0
 
@@ -113,7 +113,7 @@ class HandOffs:
         with self.lock:
             old = self.jobs.get(project)
             if old and old.state in ACTIVE:
-                raise HandOffError("project_busy", "Ableton Commit is already handing this project over to Live")
+                raise HandOffError("project_busy", "DAW Commit is already handing this project over to Live")
             job = self.jobs[project] = Job(project, action, argv)
         threading.Thread(target=self._go, args=(job,), daemon=True).start()
         return job
@@ -155,7 +155,7 @@ class HandOffs:
         job.set = livecheck.open_set(root)
         if job.set == "?":
             job.state = "failed"
-            job.message = ("Ableton Commit can't tell which set Live has open (it may need Accessibility "
+            job.message = ("DAW Commit can't tell which set Live has open (it may need Accessibility "
                            "permission in System Settings), so it can't close it safely.")
             return
         if job.set:

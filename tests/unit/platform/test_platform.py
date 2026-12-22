@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from abletoncommit.platform import flock, livecheck
+from dawcommit.platform import flock, livecheck
 
 
 def test_lock_excludes_and_releases(tmp_path):
@@ -77,9 +77,9 @@ def test_open_set_macos_titles(tmp_path, monkeypatch):
     """Live 12 on macOS: the window is titled with the set's name alone, and
     a plug-in's window is another window of Live."""
     monkeypatch.setattr(livecheck, "live_pids", lambda: [42])
-    monkeypatch.setattr(livecheck, "window_titles", lambda pids: ["Ableton Commit/Main", "Song*"])
+    monkeypatch.setattr(livecheck, "window_titles", lambda pids: ["DAW Commit/Main", "Song*"])
     assert livecheck.open_set(_project(tmp_path)) == "Song.als"
-    monkeypatch.setattr(livecheck, "window_titles", lambda pids: ["Ableton Commit/Main", "Elsewhere"])
+    monkeypatch.setattr(livecheck, "window_titles", lambda pids: ["DAW Commit/Main", "Elsewhere"])
     assert livecheck.open_set(_project(tmp_path)) == ""
 
 

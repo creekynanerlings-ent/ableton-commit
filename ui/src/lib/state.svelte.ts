@@ -44,7 +44,7 @@ export interface Toast {
   hint?: string
 }
 
-const STORE_KEY = 'acm.project'
+const STORE_KEY = 'dcm.project'
 
 function remembered(): string {
   try {

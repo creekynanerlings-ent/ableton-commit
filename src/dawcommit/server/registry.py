@@ -1,6 +1,6 @@
 """The projects the app lists: folders on this computer, kept in the user's
-settings (macOS: ~/Library/Application Support/Ableton Commit; Windows:
-%APPDATA%\\Ableton Commit; ACM_CONFIG_DIR elsewhere or for tests)."""
+settings (macOS: ~/Library/Application Support/DAW Commit; Windows:
+%APPDATA%\\DAW Commit; DCM_CONFIG_DIR elsewhere or for tests)."""
 
 from __future__ import annotations
 
@@ -14,14 +14,14 @@ FILE = "projects.json"
 
 
 def config_dir() -> str:
-    d = os.environ.get("ACM_CONFIG_DIR")
+    d = os.environ.get("DCM_CONFIG_DIR")
     if d:
         return d
     if sys.platform == "win32":
-        return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Ableton Commit")
+        return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "DAW Commit")
     if sys.platform == "darwin":
-        return os.path.expanduser("~/Library/Application Support/Ableton Commit")
-    return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "ableton-commit")
+        return os.path.expanduser("~/Library/Application Support/DAW Commit")
+    return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "daw-commit")
 
 
 def _path() -> str:

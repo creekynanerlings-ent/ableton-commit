@@ -10,7 +10,7 @@
   import type { Change, DiffFile, Version } from './types'
 
   let selected = $state<Version | null>(null)
-  // What it changed (acm show: moves paired), each with the set's and
+  // What it changed (dcm show: moves paired), each with the set's and
   // lines' details from the diff.
   let files = $state<(Change & Partial<DiffFile>)[] | null>(null)
   let fileOpen = $state('') // the file whose history shows

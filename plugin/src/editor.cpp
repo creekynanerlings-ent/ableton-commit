@@ -10,7 +10,7 @@
 
 using namespace Steinberg;
 
-namespace acm {
+namespace dcm {
 
 Editor::Editor(Controller* c) : CPluginView(nullptr), controller(c)
 {
@@ -54,7 +54,7 @@ void Editor::attachedToParent()
     o.acceptsFirstMouseClick = true; // (a click in Live's floating window works at once)
     o.transparentBackground = false;
     o.enableJavascriptClipboardAccess = false;
-    o.enableDebugMode = std::getenv("ACM_PLUGIN_DEBUG") != nullptr;
+    o.enableDebugMode = std::getenv("DCM_PLUGIN_DEBUG") != nullptr;
     // Only the engine's page: links elsewhere don't open in here.
     o.shouldAllowRequest = [](const choc::ui::WebView::Options::Request& r) { return isEngineUrl(r.uri, kPort); };
     o.webviewIsReady = [this](choc::ui::WebView&) { load(); };
@@ -88,7 +88,7 @@ void Editor::load()
     if (engineAnswers(kPort)) {
         web->navigate(url);
     } else {
-        const char* env = std::getenv("ACM_ENGINE");
+        const char* env = std::getenv("DCM_ENGINE");
         auto candidates = engineCandidates(bundleResources(), env ? env : "", homeFolder());
         auto engine = findEngine(candidates);
         if (engine.empty())
@@ -102,10 +102,10 @@ void Editor::load()
 }
 
 namespace {
-/// Starts the engine this plug-in carries (or ACM_ENGINE); its path, or "".
+/// Starts the engine this plug-in carries (or DCM_ENGINE); its path, or "".
 std::string startOwnEngine()
 {
-    const char* env = std::getenv("ACM_ENGINE");
+    const char* env = std::getenv("DCM_ENGINE");
     auto engine = findEngine(engineCandidates(bundleResources(), env ? env : "", homeFolder()));
     if (engine.empty() || !startEngine(engine, kPort, kIdleExitSeconds, engineLogFile()))
         return {};
@@ -141,22 +141,22 @@ void Editor::stopHeartbeat()
 
 void Editor::bindFunctions()
 {
-    // The page asks for these with window.acmPluginGetProject() and so on
+    // The page asks for these with window.dcmPluginGetProject() and so on
     // (ui/src/lib/bridge.ts); each answers with a promise.
-    web->bind("acmPluginGetProject", [this](const choc::value::ValueView&) -> choc::value::Value {
+    web->bind("dcmPluginGetProject", [this](const choc::value::ValueView&) -> choc::value::Value {
         return choc::value::createString(controller->project());
     });
-    web->bind("acmPluginSetProject", [this](const choc::value::ValueView& args) -> choc::value::Value {
+    web->bind("dcmPluginSetProject", [this](const choc::value::ValueView& args) -> choc::value::Value {
         if (args.isArray() && args.size() > 0 && args[0].isString())
             controller->setProject(std::string(args[0].getString()));
         return choc::value::createBool(true);
     });
-    web->bind("acmPluginStartEngine", [](const choc::value::ValueView&) -> choc::value::Value {
+    web->bind("dcmPluginStartEngine", [](const choc::value::ValueView&) -> choc::value::Value {
         return choc::value::createBool(engineAnswers(kPort) || !startOwnEngine().empty());
     });
-    web->bind("acmPluginChooseFolder", [this](const choc::value::ValueView&) -> choc::value::Value {
+    web->bind("dcmPluginChooseFolder", [this](const choc::value::ValueView&) -> choc::value::Value {
         return choc::value::createString(platform::chooseFolder(systemWindow, controller->project()));
     });
 }
 
-} // namespace acm
+} // namespace dcm

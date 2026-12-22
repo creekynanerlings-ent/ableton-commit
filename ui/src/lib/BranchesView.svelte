@@ -28,7 +28,7 @@
   }
 
   async function archive(b: string) {
-    if (!confirm(`Put ${b} away? Its versions stay; you can bring it back with acm branch unarchive.`)) return
+    if (!confirm(`Put ${b} away? Its versions stay; you can bring it back with dcm branch unarchive.`)) return
     await app.act('Archiving', () => api.archiveBranch(app.project, b), () => `Archived ${b}`)
   }
 

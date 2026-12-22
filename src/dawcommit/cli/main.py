@@ -1,33 +1,33 @@
-"""acm: the command line. For scripts, the app and the plugin, and AI agents
+"""dcm: the command line. For scripts, the app and the plugin, and AI agents
 (--json); the same commands, words and JSON as R3V's r3v.
 
 Everyday (inside a project folder):
 
-    acm init                       start tracking this Ableton project
-    acm status                     what changed since your last version
-    acm diff [PATH...]             what changed in each file (sets: tracks, devices, clips)
-    acm commit -m "added drums"    commit a version (PATH... for only those changes)
-    acm log [-n N] [BRANCH]        versions, newest first
-    acm log --file PATH            the versions that changed one file (through moves)
-    acm show VERSION               what a version changed, file by file
-    acm check                      the project check: sets, the Live that saved
+    dcm init                       start tracking this Ableton project
+    dcm status                     what changed since your last version
+    dcm diff [PATH...]             what changed in each file (sets: tracks, devices, clips)
+    dcm commit -m "added drums"    commit a version (PATH... for only those changes)
+    dcm log [-n N] [BRANCH]        versions, newest first
+    dcm log --file PATH            the versions that changed one file (through moves)
+    dcm show VERSION               what a version changed, file by file
+    dcm check                      the project check: sets, the Live that saved
                                    them, their plugins, where their samples are
 
 Branches and versions:
 
-    acm branch                     list branches
-    acm branch new NAME [--from BRANCH|VERSION]
-    acm branch archive|unarchive|delete NAME, acm branch archived
-    acm switch NAME                follow another branch (changes are parked)
-    acm merge NAME [--preview]     merge another branch into yours
-    acm goto VERSION|latest        put the files as a version was (changes are parked)
-    acm keep -m "back to the old mix"   on an older version: make it the latest
-    acm parked [list|bring|discard] [BRANCH[@VERSION]]
-    acm discard [--preview] [PATH...]   throw changes away
-    acm backup VERSION|BRANCH      save a version's set in vc-backups (--collect: a
+    dcm branch                     list branches
+    dcm branch new NAME [--from BRANCH|VERSION]
+    dcm branch archive|unarchive|delete NAME, dcm branch archived
+    dcm switch NAME                follow another branch (changes are parked)
+    dcm merge NAME [--preview]     merge another branch into yours
+    dcm goto VERSION|latest        put the files as a version was (changes are parked)
+    dcm keep -m "back to the old mix"   on an older version: make it the latest
+    dcm parked [list|bring|discard] [BRANCH[@VERSION]]
+    dcm discard [--preview] [PATH...]   throw changes away
+    dcm backup VERSION|BRANCH      save a version's set in vc-backups (--collect: a
                                    project of its own with every sample copied in)
-    acm export VERSION [FOLDER]    the same as backup --collect
-    acm verify                     check the history on this computer
+    dcm export VERSION [FOLDER]    the same as backup --collect
+    dcm verify                     check the history on this computer
 """
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ def build_parser() -> Parser:
     common.add_argument("--wait", type=float, default=argparse.SUPPRESS,
                         help="seconds to wait for another command working on the project")
     common.add_argument("-C", dest="folder", default=argparse.SUPPRESS, help="the project folder (default: here)")
-    p = Parser(prog="acm", description="Version control for Ableton Live projects (R3V's format).",
+    p = Parser(prog="dcm", description="Version control for Ableton Live projects (R3V's format).",
                formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 1)[1],
                parents=[common])
     p.add_argument("--json", action="store_true", help="one JSON object on stdout")
@@ -165,7 +165,7 @@ def main(argv: list[str] | None = None, stdout=None, stderr=None) -> int:
         args.wait = getattr(args, "wait", 10.0)
         args.folder = getattr(args, "folder", ".")
     except o.CLIError as e:
-        return out.fail(command or "acm", e)
+        return out.fail(command or "dcm", e)
     except SystemExit as e:  # --help
         return int(e.code or 0)
     command = {"save": "commit", "snapshot": "commit", "checkout": "goto"}.get(args.command, args.command)
@@ -194,16 +194,16 @@ def cmd_init(args, out: o.Out) -> int:
     except OSError:
         pass
     res = {"project": r.config.name, "folder": r.root, "author": r.config.author, "connected": False,
-           "next": [{"command": 'acm commit -m "First version"', "why": "commit the project as it is"}]}
+           "next": [{"command": 'dcm commit -m "First version"', "why": "commit the project as it is"}]}
     out.result("init", res, lambda: out.text(f"tracking {r.root} as {r.config.name!r}\n"
-                                            '  next: acm commit -m "First version"'))
+                                            '  next: dcm commit -m "First version"'))
     return 0
 
 
 def cmd_commit(args, out: o.Out) -> int:
     message = mf.message(*args.message)
     if not message:
-        raise o.usage("usage: a message is required: acm commit -m \"what changed\"")
+        raise o.usage("usage: a message is required: dcm commit -m \"what changed\"")
     with Session(args, out, True, "commit") as r:
         frm = r.head()
         if args.paths:
@@ -234,7 +234,7 @@ def cmd_commit(args, out: o.Out) -> int:
 def cmd_keep(args, out: o.Out) -> int:
     message = mf.message(*args.message)
     if not message:
-        raise o.usage("usage: a message is required: acm keep -m \"back to the old mix\"")
+        raise o.usage("usage: a message is required: dcm keep -m \"back to the old mix\"")
     with Session(args, out, True, "keep") as r:
         if not r.on_older_version():
             raise R3VError("the project is already on its latest version")
@@ -275,7 +275,7 @@ def cmd_backup(args, out: o.Out, name: str = "backup") -> int:
 
 def cmd_version(args, out: o.Out) -> int:
     out.result("version", {"version": VERSION, "format": mf.FORMAT, "platform": sys.platform},
-               lambda: out.text(f"acm {VERSION} (R3V format {mf.FORMAT}, {sys.platform})"))
+               lambda: out.text(f"dcm {VERSION} (R3V format {mf.FORMAT}, {sys.platform})"))
     return 0
 
 

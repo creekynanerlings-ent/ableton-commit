@@ -4,7 +4,7 @@ import os
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from abletoncommit.project.index import MAGIC, Entry, Index, decode, encode
+from dawcommit.project.index import MAGIC, Entry, Index, decode, encode
 
 from ...conftest import hash_of
 

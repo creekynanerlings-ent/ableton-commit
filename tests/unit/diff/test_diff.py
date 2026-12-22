@@ -4,10 +4,10 @@ import json
 
 import pytest
 
-from abletoncommit.als.als import LiveSet
-from abletoncommit.als.xmltree import parse
-from abletoncommit.diff import weight as w
-from abletoncommit.diff.diff import SetDiff, TrackChange, diff, envelopes, leaves, opcodes, param_labels
+from dawcommit.als.als import LiveSet
+from dawcommit.als.xmltree import parse
+from dawcommit.diff import weight as w
+from dawcommit.diff.diff import SetDiff, TrackChange, diff, envelopes, leaves, opcodes, param_labels
 
 from ...conftest import UPSTREAM
 

@@ -6,9 +6,9 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from abletoncommit import gojson
-from abletoncommit.store import manifest as mf
-from abletoncommit.store.manifest import FORMAT, Actor, FileEntry, Manifest
+from dawcommit import gojson
+from dawcommit.store import manifest as mf
+from dawcommit.store.manifest import FORMAT, Actor, FileEntry, Manifest
 
 from ...conftest import hash_of
 

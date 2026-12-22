@@ -6,9 +6,9 @@ import json
 
 import pytest
 
-from abletoncommit.store import blob, chunk
-from abletoncommit.store import manifest as mf
-from abletoncommit.store.tree import parse_tree
+from dawcommit.store import blob, chunk
+from dawcommit.store import manifest as mf
+from dawcommit.store.tree import parse_tree
 
 from ..conftest import UPSTREAM
 

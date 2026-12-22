@@ -5,7 +5,7 @@
 #include <windows.h>
 #include <shobjidl.h>
 
-namespace acm::platform {
+namespace dcm::platform {
 
 void attach(void* parent, void* child, int width, int height)
 {
@@ -70,4 +70,4 @@ std::string chooseFolder(void* parent, const std::string&)
     return out;
 }
 
-} // namespace acm::platform
+} // namespace dcm::platform

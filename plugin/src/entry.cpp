@@ -4,20 +4,20 @@
 #include "processor.h"
 #include "public.sdk/source/main/pluginfactory.h"
 
-#ifndef ACM_VERSION
-#error "ACM_VERSION comes from CMake (src/abletoncommit/__init__.py)"
+#ifndef DCM_VERSION
+#error "DCM_VERSION comes from CMake (src/dawcommit/__init__.py)"
 #endif
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
-BEGIN_FACTORY_DEF(acm::kVendor, acm::kUrl, acm::kEmail)
+BEGIN_FACTORY_DEF(dcm::kVendor, dcm::kUrl, dcm::kEmail)
 
-DEF_CLASS2(INLINE_UID_FROM_FUID(acm::kProcessorUID), PClassInfo::kManyInstances, kVstAudioEffectClass,
-           acm::kPluginName, Vst::kDistributable, PlugType::kFxTools, ACM_VERSION, kVstVersionString,
-           acm::Processor::createInstance)
+DEF_CLASS2(INLINE_UID_FROM_FUID(dcm::kProcessorUID), PClassInfo::kManyInstances, kVstAudioEffectClass,
+           dcm::kPluginName, Vst::kDistributable, PlugType::kFxTools, DCM_VERSION, kVstVersionString,
+           dcm::Processor::createInstance)
 
-DEF_CLASS2(INLINE_UID_FROM_FUID(acm::kControllerUID), PClassInfo::kManyInstances, kVstComponentControllerClass,
-           "Ableton Commit Controller", 0, "", ACM_VERSION, kVstVersionString, acm::Controller::createInstance)
+DEF_CLASS2(INLINE_UID_FROM_FUID(dcm::kControllerUID), PClassInfo::kManyInstances, kVstComponentControllerClass,
+           "DAW Commit Controller", 0, "", DCM_VERSION, kVstVersionString, dcm::Controller::createInstance)
 
 END_FACTORY

@@ -10,7 +10,7 @@
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
-namespace acm {
+namespace dcm {
 
 Processor::Processor() { setControllerClass(kControllerUID); }
 
@@ -125,4 +125,4 @@ bool writeStream(IBStream* s, const std::string& bytes)
            written == static_cast<int32>(bytes.size());
 }
 
-} // namespace acm
+} // namespace dcm

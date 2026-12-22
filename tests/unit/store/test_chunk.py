@@ -7,9 +7,9 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from abletoncommit.store import chunk
-from abletoncommit.store._gear import GEAR
-from abletoncommit.store.chunk import AVG, MAX, MIN
+from dawcommit.store import chunk
+from dawcommit.store._gear import GEAR
+from dawcommit.store.chunk import AVG, MAX, MIN
 
 from ...conftest import stream
 

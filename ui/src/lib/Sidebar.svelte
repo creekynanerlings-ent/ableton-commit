@@ -32,7 +32,7 @@
 <nav class="side">
   <div class="brand">
     <span class="logo" aria-hidden="true"></span>
-    <span>Ableton Commit</span>
+    <span>DAW Commit</span>
   </div>
   <div class="label faint">Projects</div>
   <ul>
@@ -49,7 +49,7 @@
   {#if adding}
     <form class="add" onsubmit={add}>
       <input bind:value={path} placeholder="/Users/you/Music/My Song Project" aria-label="Project folder" />
-      <label class="faint small"><input type="checkbox" bind:checked={init} /> Start tracking it (acm init)</label>
+      <label class="faint small"><input type="checkbox" bind:checked={init} /> Start tracking it (dcm init)</label>
       {#if error}<div class="error small">{error}</div>{/if}
       <div class="row">
         <button type="button" onclick={() => ((adding = false), (error = ''))}>Cancel</button>

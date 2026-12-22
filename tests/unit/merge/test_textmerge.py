@@ -3,7 +3,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from abletoncommit.merge.textmerge import Hunk, Side, hunks, merge
+from dawcommit.merge.textmerge import Hunk, Side, hunks, merge
 
 
 @pytest.mark.parametrize("name,base,ours,theirs,want,clean", [

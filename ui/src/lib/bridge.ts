@@ -4,26 +4,26 @@
 
 declare global {
   interface Window {
-    acmPluginGetProject?: () => Promise<string>
-    acmPluginSetProject?: (path: string) => Promise<unknown>
-    acmPluginChooseFolder?: () => Promise<string>
-    acmPluginStartEngine?: () => Promise<boolean>
+    dcmPluginGetProject?: () => Promise<string>
+    dcmPluginSetProject?: (path: string) => Promise<unknown>
+    dcmPluginChooseFolder?: () => Promise<string>
+    dcmPluginStartEngine?: () => Promise<boolean>
   }
 }
 
 export const bridge = {
   /** The page runs inside the plugin. */
   get present(): boolean {
-    return typeof window.acmPluginGetProject === 'function'
+    return typeof window.dcmPluginGetProject === 'function'
   },
 
   /** The project folder the plugin remembers (saved in the Live set): the
    * page's ?project= first, else the plugin's. */
   async project(): Promise<string> {
     const asked = new URLSearchParams(location.search).get('project') || ''
-    if (asked || !window.acmPluginGetProject) return asked
+    if (asked || !window.dcmPluginGetProject) return asked
     try {
-      return (await window.acmPluginGetProject()) || ''
+      return (await window.dcmPluginGetProject()) || ''
     } catch {
       return ''
     }
@@ -31,15 +31,15 @@ export const bridge = {
 
   /** Tells the plugin its project, for Live to save with the set. */
   async setProject(path: string): Promise<void> {
-    if (window.acmPluginSetProject) await window.acmPluginSetProject(path)
+    if (window.dcmPluginSetProject) await window.dcmPluginSetProject(path)
   },
 
   /** A folder picked in the system's dialog ("" when cancelled, or no
    * plugin to ask). */
   async chooseFolder(): Promise<string> {
-    if (!window.acmPluginChooseFolder) return ''
+    if (!window.dcmPluginChooseFolder) return ''
     try {
-      return (await window.acmPluginChooseFolder()) || ''
+      return (await window.dcmPluginChooseFolder()) || ''
     } catch {
       return ''
     }
@@ -48,9 +48,9 @@ export const bridge = {
   /** Asks the plugin to start its engine again (it stops after being idle).
    * False with no plugin, or when it couldn't. */
   async startEngine(): Promise<boolean> {
-    if (!window.acmPluginStartEngine) return false
+    if (!window.dcmPluginStartEngine) return false
     try {
-      return !!(await window.acmPluginStartEngine())
+      return !!(await window.dcmPluginStartEngine())
     } catch {
       return false
     }

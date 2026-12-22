@@ -3,8 +3,8 @@
 
 import pytest
 
-from abletoncommit.project import rules
-from abletoncommit.project.rules import Profile, ProfileError, core, go_match, match_path
+from dawcommit.project import rules
+from dawcommit.project.rules import Profile, ProfileError, core, go_match, match_path
 
 from ...conftest import write
 

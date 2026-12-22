@@ -1,9 +1,9 @@
 {
-  "name": "ableton-commit-ui",
+  "name": "daw-commit-ui",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Ableton Commit's app: the page acm serve shows, in a browser and in the plugin's window",
+  "description": "DAW Commit's app: the page dcm serve shows, in a browser and in the plugin's window",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

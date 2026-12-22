@@ -31,7 +31,7 @@ def hash_of(s: str | bytes) -> str:
 @pytest.fixture(autouse=True)
 def _own_settings(tmp_path_factory, monkeypatch):
     """Tests keep the app's settings (its list of projects) to themselves."""
-    monkeypatch.setenv("ACM_CONFIG_DIR", str(tmp_path_factory.mktemp("acm-config")))
+    monkeypatch.setenv("DCM_CONFIG_DIR", str(tmp_path_factory.mktemp("dcm-config")))
 
 
 @pytest.fixture(scope="session")
@@ -105,7 +105,7 @@ def new_project(tmp_path):
 
 @pytest.fixture
 def repo(new_project, monkeypatch):
-    from abletoncommit.project import Repo
+    from dawcommit.project import Repo
 
     monkeypatch.setenv("R3V_AUTHOR", "yi")
     return Repo.init(new_project())

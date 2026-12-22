@@ -8,9 +8,9 @@ import shutil
 
 import pytest
 
-from abletoncommit.als.als import LiveSet
-from abletoncommit.project import R3VError, Repo
-from abletoncommit.project.checkout import BACKUP_DIR
+from dawcommit.als.als import LiveSet
+from dawcommit.project import R3VError, Repo
+from dawcommit.project.checkout import BACKUP_DIR
 
 from ...conftest import LIVE, assert_clean
 from .test_repo import _with_external_sample
@@ -112,7 +112,7 @@ def test_collect_names_two_samples_with_one_name_apart(repo, tmp_path):
     reference pointing at its own, relative to the copied project."""
     import gzip
 
-    from abletoncommit.store.manifest import FileEntry
+    from dawcommit.store.manifest import FileEntry
 
     a, b = tmp_path / "A" / "kick.wav", tmp_path / "B" / "kick.wav"
     for p, data in ((a, b"RIFF-a"), (b, b"RIFF-b")):

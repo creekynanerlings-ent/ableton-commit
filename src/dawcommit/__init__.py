@@ -1,4 +1,4 @@
-"""Ableton Commit: version control for Ableton Live projects (a Python port of R3V)."""
+"""DAW Commit: version control for Ableton Live projects (a Python port of R3V)."""
 
 # The version: written only here. pyproject.toml, the plug-in (CMake) and
 # both installers read it from this line.

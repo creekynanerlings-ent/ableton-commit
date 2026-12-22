@@ -9,9 +9,9 @@ import time
 
 import pytest
 
-from abletoncommit.platform import livecheck
-from abletoncommit.server import livehandoff
-from abletoncommit.server.livehandoff import HandOffError, HandOffs
+from dawcommit.platform import livecheck
+from dawcommit.server import livehandoff
+from dawcommit.server.livehandoff import HandOffError, HandOffs
 
 
 class FakeLive:

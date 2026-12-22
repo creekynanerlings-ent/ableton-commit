@@ -8,7 +8,7 @@
 #include "public.sdk/source/vst/vstaudioeffect.h"
 #include "state.h"
 
-namespace acm {
+namespace dcm {
 
 class Processor : public Steinberg::Vst::AudioEffect {
 public:
@@ -44,4 +44,4 @@ std::string readStream(Steinberg::IBStream* s);
 /// Writes bytes to a stream.
 bool writeStream(Steinberg::IBStream* s, const std::string& bytes);
 
-} // namespace acm
+} // namespace dcm

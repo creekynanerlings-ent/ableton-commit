@@ -89,7 +89,7 @@
       {#if step === 'track'}
         <h1>Start keeping versions of {name(pending)}?</h1>
         <p class="muted">{pending}</p>
-        <p class="muted">Ableton Commit adds a hidden <code>.r3v</code> folder there and commits the project as it is now.</p>
+        <p class="muted">DAW Commit adds a hidden <code>.r3v</code> folder there and commits the project as it is now.</p>
         <div class="buttons">
           <button onclick={change}>Back</button>
           <button class="primary" disabled={busy} onclick={track}>{busy ? 'Starting…' : 'Start tracking it'}</button>

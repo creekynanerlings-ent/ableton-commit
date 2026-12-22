@@ -43,7 +43,7 @@
 
 {#if app.error?.code === 'unreachable'}
   <div class="banner error">
-    {app.reviving ? 'Starting Ableton Commit again…' : app.error.message}
+    {app.reviving ? 'Starting DAW Commit again…' : app.error.message}
   </div>
 {:else if app.error}
   <div class="banner error">{app.error.message}</div>

@@ -1,6 +1,6 @@
-# Ableton Commit: User Guide
+# DAW Commit: User Guide
 
-Ableton Commit saves **versions** of your Live projects, so you can always go
+DAW Commit saves **versions** of your Live projects, so you can always go
 back to how a song sounded yesterday, last week, or before you "fixed" the
 drums. It runs as a plugin inside Ableton Live.
 
@@ -23,7 +23,7 @@ You don't need to know anything about programming to use it.
 11. [Keep the idea (merge)](#keep-the-idea-merge)
 12. [When Live closes and reopens your song](#when-live-closes-and-reopens-your-song)
 13. [Problems and fixes](#problems-and-fixes)
-14. [Remove Ableton Commit](#remove-ableton-commit)
+14. [Remove DAW Commit](#remove-daw-commit)
 
 ---
 
@@ -53,8 +53,8 @@ uploaded anywhere.
 - **Ableton Live 12** (Intro, Standard or Suite). Live 11 should also work.
 - A **Mac** (macOS 12 or newer) or a **Windows 10/11** PC.
 - The installer file:
-  - Mac: **Ableton Commit 0.1.0.pkg**
-  - Windows: **Ableton Commit Setup.exe**
+  - Mac: **DAW Commit 0.1.0.pkg**
+  - Windows: **DAW Commit Setup.exe**
 
 Your songs need to be saved as a **Live project**: a folder with your `.als`
 file and a folder called **Ableton Project Info** inside it. Live makes this
@@ -65,12 +65,12 @@ folder for you the first time you save a song.
 ## Install on a Mac
 
 1. **Quit Ableton Live** if it's open.
-2. **Double-click** `Ableton Commit 0.1.0.pkg`.
+2. **Double-click** `DAW Commit 0.1.0.pkg`.
 3. If your Mac says the installer **"can't be opened"** or is from an
    **"unidentified developer"**, that's expected for now. Do this:
    1. Click **Done** (or **OK**) on the warning.
    2. Open **System Settings** → **Privacy & Security**.
-   3. Scroll down. Next to the message about "Ableton Commit", click
+   3. Scroll down. Next to the message about "DAW Commit", click
       **Open Anyway**, and confirm.
 4. Follow the installer: **Continue** → **Install**. Your Mac asks for your
    password; that's your normal Mac login password.
@@ -83,7 +83,7 @@ That's it. There's nothing else to install.
 ## Install on Windows
 
 1. **Close Ableton Live** if it's open.
-2. **Double-click** `Ableton Commit Setup.exe`.
+2. **Double-click** `DAW Commit Setup.exe`.
 3. If Windows shows **"Windows protected your PC"**, click **More info**, then
    **Run anyway**. (This appears because the installer isn't signed yet.)
 4. Click **Yes** if Windows asks whether to allow changes.
@@ -97,9 +97,9 @@ You do this once per song.
 
 1. **Open Live** and open your song.
 2. In Live's browser on the left, click **Plug-Ins**, and find
-   **Ableton Commit**.
+   **DAW Commit**.
    - Don't see it? See [The plugin isn't in Live's list](#the-plugin-isnt-in-lives-list).
-3. **Drag Ableton Commit onto the Main track** (the master track at the
+3. **Drag DAW Commit onto the Main track** (the master track at the
    bottom right). Any track works, but Main is easy to find again.
    It doesn't change your sound at all.
 4. Open the plugin's window: click the **wrench icon** on the plugin in the
@@ -219,7 +219,7 @@ Commit asks which kind of backup you want:
   **Save**.
 - Your song and its versions don't change. The **vc-backups** folder is left
   out of versions, so backups never show up as changes.
-- From the command line: `acm backup <version or branch>`, or add
+- From the command line: `dcm backup <version or branch>`, or add
   `--collect` for a project with all its samples.
 
 ---
@@ -313,7 +313,7 @@ version.
 
 **Go to this version**, **Undo this version**, **Switch**, **Merge**,
 **Discard** and bringing back parked changes all rewrite your song's files. Live keeps the open song in memory and
-would save its own copy over the new files, so Ableton Commit has Live close
+would save its own copy over the new files, so DAW Commit has Live close
 the song for a moment:
 
 1. You click the button and confirm with **Continue**.
@@ -331,7 +331,7 @@ the song for a moment:
    - Live often asks even when you didn't change anything. That's normal;
      click the same button.
    - On a song in Google Drive, Dropbox or iCloud, Live can take a few
-     seconds to save. Ableton Commit waits for it before changing anything.
+     seconds to save. DAW Commit waits for it before changing anything.
 3. Live opens the song again a few seconds later, with the change done.
    Playback stops during this.
 4. **The plugin window doesn't reopen by itself.** Click the wrench icon to
@@ -351,7 +351,7 @@ the song for a moment:
 
 Still missing? Run the installer again, then quit and reopen Live.
 
-### The plugin shows "Starting Ableton Commit again…"
+### The plugin shows "Starting DAW Commit again…"
 
 It's restarting its background helper. Wait a few seconds. If it stays, close
 the plugin window and open it again.
@@ -375,7 +375,7 @@ Then quit and reopen Live.
 ### "Some plug-ins are disabled" in Live
 
 That's about other plugins your song uses that aren't installed on this
-computer, not about Ableton Commit.
+computer, not about DAW Commit.
 
 ### Check the project: plugins, samples, which Live
 
@@ -389,7 +389,7 @@ nothing.
 ### "needs R3V … or later"
 
 The project's `.r3v.yaml` rules file was written for a newer R3V than this
-Ableton Commit understands. Update Ableton Commit.
+DAW Commit understands. Update DAW Commit.
 
 ### Where are my versions kept?
 
@@ -399,18 +399,18 @@ the `.r3v` folder: that deletes all your versions.
 
 ---
 
-## Remove Ableton Commit
+## Remove DAW Commit
 
 Removing the plugin doesn't delete your versions: they stay in each project's
 `.r3v` folder.
 
 - **Mac:** quit Live, open Finder, choose **Go** → **Go to Folder…**, type
-  `/Library/Audio/Plug-Ins/VST3`, and move **Ableton Commit.vst3** to the
+  `/Library/Audio/Plug-Ins/VST3`, and move **DAW Commit.vst3** to the
   Trash.
 - **Windows:** quit Live, open **Settings** → **Apps** → **Installed apps**,
-  find **Ableton Commit**, and click **Uninstall**.
+  find **DAW Commit**, and click **Uninstall**.
 
 ---
 
-*Ableton Commit is an independent project and isn't made by or affiliated
+*DAW Commit is an independent project and isn't made by or affiliated
 with Ableton.*

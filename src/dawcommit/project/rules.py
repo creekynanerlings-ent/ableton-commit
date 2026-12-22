@@ -173,7 +173,7 @@ class Profile:
                 raise ProfileError(f"{FILE_NAME}: rule {i}: {e}") from None
             p.rules.append(rule)
         if f.get("gitignore"):
-            raise ProfileError(f"{FILE_NAME}: gitignore: is not supported by Ableton Commit yet")
+            raise ProfileError(f"{FILE_NAME}: gitignore: is not supported by DAW Commit yet")
         if f.get("handlers"):
             raise ProfileError(f"{FILE_NAME}: handlers: are still in testing in R3V (its Nightly channel)")
         presets = f.get("presets") or {}
@@ -192,7 +192,7 @@ class Profile:
                 continue
             if name not in BUILTIN:
                 if name in NOT_PORTED:
-                    raise ProfileError(f'{FILE_NAME}: presets: "{name}" is R3V\'s; Ableton Commit knows only ableton')
+                    raise ProfileError(f'{FILE_NAME}: presets: "{name}" is R3V\'s; DAW Commit knows only ableton')
                 raise ProfileError(f'{FILE_NAME}: presets: "{name}" is not a preset R3V knows (known: '
                                    f'{", ".join(sorted(BUILTIN))})')
             p._applied.append(_Applied(Applied(folder, name), BUILTIN[name]))

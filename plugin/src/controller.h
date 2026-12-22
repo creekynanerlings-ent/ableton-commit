@@ -7,7 +7,7 @@
 
 #include "public.sdk/source/vst/vsteditcontroller.h"
 
-namespace acm {
+namespace dcm {
 
 class Controller : public Steinberg::Vst::EditController {
 public:
@@ -29,4 +29,4 @@ private:
     std::string projectFolder;
 };
 
-} // namespace acm
+} // namespace dcm

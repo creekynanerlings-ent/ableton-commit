@@ -7,10 +7,10 @@ import subprocess
 
 import pytest
 
-from abletoncommit.cli import main as climain
-from abletoncommit.platform import livecheck
-from abletoncommit.project import Repo
-from abletoncommit.project.index import Index
+from dawcommit.cli import main as climain
+from dawcommit.platform import livecheck
+from dawcommit.project import Repo
+from dawcommit.project.index import Index
 
 from ..conftest import LIVE, assert_clean, write
 

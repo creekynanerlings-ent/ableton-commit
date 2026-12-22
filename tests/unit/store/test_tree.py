@@ -4,8 +4,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from abletoncommit.store.manifest import FileEntry
-from abletoncommit.store.tree import TreeEntry, build_trees, encode_tree, flatten, parse_tree
+from dawcommit.store.manifest import FileEntry
+from dawcommit.store.tree import TreeEntry, build_trees, encode_tree, flatten, parse_tree
 
 from ...conftest import hash_of
 

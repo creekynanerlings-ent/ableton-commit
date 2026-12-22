@@ -1,4 +1,4 @@
-// The engine: acm serve, on 127.0.0.1:8765, shared by every instance of
+// The engine: dcm serve, on 127.0.0.1:8765, shared by every instance of
 // the plug-in. The plug-in starts the one in its bundle when nothing answers
 // there; the engine stops on its own once no window has asked it anything
 // for a while (--idle-exit).
@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace acm {
+namespace dcm {
 
 constexpr int kPort = 8765;
 constexpr int kIdleExitSeconds = 600;
@@ -22,8 +22,8 @@ bool isEngineUrl(const std::string& url, int port);
 /// %-encodes s for a URL query (UTF-8 bytes; unreserved characters as they are).
 std::string percentEncode(const std::string& s);
 
-/// Where the engine may be, in order: ACM_ENGINE, the bundle's own
-/// Resources/engine, then an acm installed for the command line.
+/// Where the engine may be, in order: DCM_ENGINE, the bundle's own
+/// Resources/engine, then an dcm installed for the command line.
 std::vector<std::string> engineCandidates(const std::string& bundleResources, const std::string& envEngine,
                                           const std::string& home);
 
@@ -39,8 +39,8 @@ bool engineAnswers(int port, int timeoutMs = 400);
 /// can't be started.
 bool startEngine(const std::string& engine, int port, int idleExitSeconds, const std::string& logFile);
 
-/// Where the engine writes what it says: ~/Library/Logs/Ableton Commit on
-/// macOS, %LOCALAPPDATA%\Ableton Commit on Windows.
+/// Where the engine writes what it says: ~/Library/Logs/DAW Commit on
+/// macOS, %LOCALAPPDATA%\DAW Commit on Windows.
 std::string engineLogFile();
 
 /// This module's (the plug-in's) bundle: its Contents/Resources folder.
@@ -49,4 +49,4 @@ std::string bundleResources();
 /// The user's home folder.
 std::string homeFolder();
 
-} // namespace acm
+} // namespace dcm

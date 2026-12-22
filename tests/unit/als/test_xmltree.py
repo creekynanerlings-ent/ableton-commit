@@ -6,8 +6,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from abletoncommit.als import xmltree
-from abletoncommit.als.xmltree import Node, parse, serialize
+from dawcommit.als import xmltree
+from dawcommit.als.xmltree import Node, parse, serialize
 
 from ...conftest import UPSTREAM
 

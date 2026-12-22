@@ -1,10 +1,10 @@
-"""Builds the engine the plugin carries: acm and everything it needs (Python,
+"""Builds the engine the plugin carries: dcm and everything it needs (Python,
 numpy, zstandard, the app's page) as one folder, with PyInstaller.
 
-    uv run python scripts/build_engine.py            # -> build/engine/acm/
+    uv run python scripts/build_engine.py            # -> build/engine/dcm/
     uv run python scripts/build_engine.py --check    # and run it once
 
-The plugin's CMake build copies build/engine/acm into the .vst3 bundle.
+The plugin's CMake build copies build/engine/dcm into the .vst3 bundle.
 """
 
 from __future__ import annotations
@@ -22,16 +22,16 @@ OUT = os.path.join(ROOT, "build", "engine")
 
 def build() -> str:
     work = os.path.join(ROOT, "build", "pyinstaller")
-    shutil.rmtree(os.path.join(OUT, "acm"), ignore_errors=True)
+    shutil.rmtree(os.path.join(OUT, "dcm"), ignore_errors=True)
     subprocess.run([
-        sys.executable, "-m", "PyInstaller", os.path.join(ROOT, "scripts", "acm_entry.py"),
-        "--name", "acm", "--onedir", "--noconfirm", "--clean", "--console", "--log-level", "WARN",
+        sys.executable, "-m", "PyInstaller", os.path.join(ROOT, "scripts", "dcm_entry.py"),
+        "--name", "dcm", "--onedir", "--noconfirm", "--clean", "--console", "--log-level", "WARN",
         "--distpath", OUT, "--workpath", work, "--specpath", work,
-        "--collect-data", "abletoncommit",  # the app's page
-        "--collect-submodules", "abletoncommit",
+        "--collect-data", "dawcommit",  # the app's page
+        "--collect-submodules", "dawcommit",
         "--exclude-module", "tkinter", "--exclude-module", "PyInstaller",
     ], check=True, cwd=ROOT)
-    exe = os.path.join(OUT, "acm", "acm.exe" if sys.platform == "win32" else "acm")
+    exe = os.path.join(OUT, "dcm", "dcm.exe" if sys.platform == "win32" else "dcm")
     if not os.path.isfile(exe):
         raise SystemExit(f"no engine at {exe}")
     return exe
@@ -42,9 +42,9 @@ def check(exe: str) -> None:
     out = subprocess.run([exe, "version", "--json"], capture_output=True, text=True, timeout=120, check=True)
     v = json.loads(out.stdout)
     assert v["ok"], v
-    web = os.path.join(OUT, "acm", "_internal", "abletoncommit", "server", "web", "index.html")
+    web = os.path.join(OUT, "dcm", "_internal", "dawcommit", "server", "web", "index.html")
     assert os.path.isfile(web), f"the page is missing: {web}"
-    print(f"engine ok: acm {v['result']['version']} ({exe})")
+    print(f"engine ok: dcm {v['result']['version']} ({exe})")
 
 
 if __name__ == "__main__":

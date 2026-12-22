@@ -1,4 +1,4 @@
-// The shapes `acm ... --json` gives (R3V's fields), as the API returns them.
+// The shapes `dcm ... --json` gives (R3V's fields), as the API returns them.
 
 export interface Version {
   id: string
@@ -154,7 +154,7 @@ export interface HandOff {
   result: { ok: boolean; result?: any; error?: { message: string } } | null
 }
 
-/** acm backup: just the set(s) in the project's vc-backups folder, or a
+/** dcm backup: just the set(s) in the project's vc-backups folder, or a
  * project of its own next to this one with every sample copied in. */
 export interface BackupResult {
   kind: 'save' | 'collect'
@@ -183,13 +183,13 @@ export interface BackupJob {
   result: BackupResult | null
 }
 
-/** What one version changed, file by file (acm show). */
+/** What one version changed, file by file (dcm show). */
 export interface Shown {
   version: Version
   changes: Change[]
 }
 
-/** A version that changed a file (acm log --file), newest first. */
+/** A version that changed a file (dcm log --file), newest first. */
 export interface FileVersion {
   version: Version
   status: 'added' | 'modified' | 'deleted' | 'renamed'
@@ -197,7 +197,7 @@ export interface FileVersion {
   from?: string // renamed: where it was before
 }
 
-/** The project check (acm check): R3V's Inventory. */
+/** The project check (dcm check): R3V's Inventory. */
 export interface ProjectCheck {
   files: number
   bytes: number

@@ -10,7 +10,7 @@
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
-namespace acm {
+namespace dcm {
 
 tresult PLUGIN_API Controller::setComponentState(IBStream* stream)
 {
@@ -44,4 +44,4 @@ void Controller::setProject(const std::string& folder)
     }
 }
 
-} // namespace acm
+} // namespace dcm

@@ -34,10 +34,10 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  delete window.acmPluginGetProject
-  delete window.acmPluginSetProject
-  delete window.acmPluginChooseFolder
-  delete window.acmPluginStartEngine
+  delete window.dcmPluginGetProject
+  delete window.dcmPluginSetProject
+  delete window.dcmPluginChooseFolder
+  delete window.dcmPluginStartEngine
   setFetch((...a) => fetch(...a))
 })
 
@@ -50,26 +50,26 @@ describe('bridge', () => {
   })
 
   it('asks the plugin', async () => {
-    window.acmPluginGetProject = async () => '/Music/Song Project'
-    window.acmPluginSetProject = vi.fn(async () => true)
-    window.acmPluginChooseFolder = async () => '/picked'
+    window.dcmPluginGetProject = async () => '/Music/Song Project'
+    window.dcmPluginSetProject = vi.fn(async () => true)
+    window.dcmPluginChooseFolder = async () => '/picked'
     expect(bridge.present).toBe(true)
     expect(await bridge.project()).toBe('/Music/Song Project')
     await bridge.setProject('/y')
-    expect(window.acmPluginSetProject).toHaveBeenCalledWith('/y')
+    expect(window.dcmPluginSetProject).toHaveBeenCalledWith('/y')
     expect(await bridge.chooseFolder()).toBe('/picked')
   })
 
   it('prefers the page\'s ?project=', async () => {
     history.replaceState(null, '', '/?view=plugin&project=%2Fa%20b')
-    window.acmPluginGetProject = async () => '/other'
+    window.dcmPluginGetProject = async () => '/other'
     expect(await bridge.project()).toBe('/a b')
   })
 })
 
 describe('PluginView', () => {
   it('opens the project the plugin remembers', async () => {
-    window.acmPluginGetProject = async () => '/Music/Song Project'
+    window.dcmPluginGetProject = async () => '/Music/Song Project'
     serve({ ...common, '/api/projects': (u, b) => [200, { projects: b ? [{ path: b.path, name: 'Song', missing: false }] : [] }] })
     render(PluginView)
     await waitFor(() => expect(screen.getByText('Change project…')).toBeTruthy())
@@ -77,9 +77,9 @@ describe('PluginView', () => {
   })
 
   it('suggests the set open in Live, then remembers the choice', async () => {
-    window.acmPluginGetProject = async () => ''
-    window.acmPluginSetProject = vi.fn(async () => true)
-    window.acmPluginChooseFolder = async () => ''
+    window.dcmPluginGetProject = async () => ''
+    window.dcmPluginSetProject = vi.fn(async () => true)
+    window.dcmPluginChooseFolder = async () => ''
     const calls = serve({
       ...common,
       '/api/current': () => [200, { project: '/Music/Beat Project' }],
@@ -89,14 +89,14 @@ describe('PluginView', () => {
     const use = await screen.findByText(/Use Beat/)
     expect(screen.getByText('Choose folder…')).toBeTruthy()
     await fireEvent.click(use)
-    await waitFor(() => expect(window.acmPluginSetProject).toHaveBeenCalledWith('/Music/Beat Project'))
+    await waitFor(() => expect(window.dcmPluginSetProject).toHaveBeenCalledWith('/Music/Beat Project'))
     expect(calls.some(c => c.path === '/api/projects' && c.body?.path === '/Music/Beat Project')).toBe(true)
   })
 
   it('offers to start tracking a folder that isn\'t yet', async () => {
-    window.acmPluginGetProject = async () => ''
-    window.acmPluginSetProject = vi.fn(async () => true)
-    window.acmPluginChooseFolder = async () => '/Music/New Project'
+    window.dcmPluginGetProject = async () => ''
+    window.dcmPluginSetProject = vi.fn(async () => true)
+    window.dcmPluginChooseFolder = async () => '/Music/New Project'
     const calls = serve({
       ...common,
       '/api/current': () => [200, { project: '' }],
@@ -110,7 +110,7 @@ describe('PluginView', () => {
     const start = await screen.findByText('Start tracking it')
     expect(screen.getByText('Start keeping versions of New?')).toBeTruthy()
     await fireEvent.click(start)
-    await waitFor(() => expect(window.acmPluginSetProject).toHaveBeenCalledWith('/Music/New Project'))
+    await waitFor(() => expect(window.dcmPluginSetProject).toHaveBeenCalledWith('/Music/New Project'))
     expect(calls.some(c => c.body?.init === true)).toBe(true)
   })
 })
@@ -118,8 +118,8 @@ describe('PluginView', () => {
 describe('engine stopped', () => {
   it('asks the plugin to start it again, then reads the project', async () => {
     let up = false
-    window.acmPluginGetProject = async () => '/Song'
-    window.acmPluginStartEngine = vi.fn(async () => {
+    window.dcmPluginGetProject = async () => '/Song'
+    window.dcmPluginStartEngine = vi.fn(async () => {
       up = true
       return true
     })
@@ -133,7 +133,7 @@ describe('engine stopped', () => {
     s.project = '/Song'
     await s.poll()
     expect(s.error?.code).toBe('unreachable')
-    expect(window.acmPluginStartEngine).toHaveBeenCalledTimes(1)
+    expect(window.dcmPluginStartEngine).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(s.status?.branch).toBe('main'), { timeout: 3000 })
     expect(s.error).toBeNull()
     expect(s.reviving).toBe(false)
@@ -171,7 +171,7 @@ describe('Live has the set open', () => {
   const blocked: Route = () => [423, { ok: false, error: { code: 'set_open_in_live', message: 'x', set: 'Song.als' } }]
 
   it('in the plug-in: asks, then hands the action to the engine', async () => {
-    window.acmPluginGetProject = async () => '/Song'
+    window.dcmPluginGetProject = async () => '/Song'
     const calls = serve({ ...common, '/api/switch': blocked, '/api/live-action': () => [202, { action: 'switch', state: 'closing', set: 'Song.als', message: '', result: null }] })
     const s = new AppState()
     s.project = '/Song'
@@ -188,7 +188,7 @@ describe('Live has the set open', () => {
   })
 
   it('answering Cancel changes nothing', async () => {
-    window.acmPluginGetProject = async () => '/Song'
+    window.dcmPluginGetProject = async () => '/Song'
     const calls = serve({ ...common, '/api/switch': blocked })
     const s = new AppState()
     s.project = '/Song'
@@ -212,7 +212,7 @@ describe('Live has the set open', () => {
   })
 
   it('says how it went when the set is back, once', async () => {
-    window.acmPluginGetProject = async () => '/Song'
+    window.dcmPluginGetProject = async () => '/Song'
     let seen = false
     const calls = serve({
       ...common,

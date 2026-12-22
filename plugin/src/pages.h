@@ -5,7 +5,7 @@
 
 #include <string>
 
-namespace acm {
+namespace dcm {
 
 inline std::string htmlEscape(const std::string& s)
 {
@@ -46,9 +46,9 @@ inline const char* kPageStyle = R"(
 inline std::string startingPage(const std::string& appUrl, int port, int timeoutMs, const std::string& logFile)
 {
     std::string url = htmlEscape(appUrl);
-    return std::string("<!doctype html><html><head><meta charset=\"utf-8\"><title>Ableton Commit</title>") +
+    return std::string("<!doctype html><html><head><meta charset=\"utf-8\"><title>DAW Commit</title>") +
            kPageStyle + R"(</head><body><div class="box"><div class="logo"></div>
-<h1 id="t">Starting Ableton Commit…</h1><p id="m">Reading your project's versions.</p><div class="bar" id="b"><i></i></div>
+<h1 id="t">Starting DAW Commit…</h1><p id="m">Reading your project's versions.</p><div class="bar" id="b"><i></i></div>
 </div><script>
 const app = ")" + url + R"(";
 const ping = "http://127.0.0.1:)" + std::to_string(port) + R"(/api/version";
@@ -60,7 +60,7 @@ async function poll() {
     return;
   } catch (e) {}
   if (Date.now() > until) {
-    document.getElementById("t").textContent = "Ableton Commit didn't start";
+    document.getElementById("t").textContent = "DAW Commit didn't start";
     document.getElementById("m").innerHTML = "What it said is in <code>)" + htmlEscape(logFile) + R"(</code>. Close this window and open it again to try once more.";
     document.getElementById("b").remove();
     return;
@@ -74,12 +74,12 @@ poll();
 /// Shown when there's no engine to start.
 inline std::string noEnginePage(const std::string& looked)
 {
-    return std::string("<!doctype html><html><head><meta charset=\"utf-8\"><title>Ableton Commit</title>") +
+    return std::string("<!doctype html><html><head><meta charset=\"utf-8\"><title>DAW Commit</title>") +
            kPageStyle + R"(</head><body><div class="box"><div class="logo"></div>
-<h1>Ableton Commit's engine is missing</h1>
+<h1>DAW Commit's engine is missing</h1>
 <p>The plug-in looked in <code>)" + htmlEscape(looked) + R"(</code>.</p>
-<p>Install Ableton Commit again (its installer puts the engine inside the plug-in).</p>
+<p>Install DAW Commit again (its installer puts the engine inside the plug-in).</p>
 </div></body></html>)";
 }
 
-} // namespace acm
+} // namespace dcm

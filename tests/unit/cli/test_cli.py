@@ -8,9 +8,9 @@ import shutil
 
 import pytest
 
-from abletoncommit.cli import main as climain
-from abletoncommit.cli import output as o
-from abletoncommit.platform import livecheck
+from dawcommit.cli import main as climain
+from dawcommit.cli import output as o
+from dawcommit.platform import livecheck
 
 from ...conftest import LIVE, write
 
@@ -201,7 +201,7 @@ def test_live_open_refuses(proj, monkeypatch):
 
 
 def test_busy(proj):
-    from abletoncommit.project import Repo
+    from dawcommit.project import Repo
 
     js("commit", "-m", "a", folder=proj)
     release = Repo.open(proj).lock(0, "test")
@@ -257,7 +257,7 @@ def test_discard_and_verify_and_export(proj, tmp_path):
     code, r = js("export", "HEAD", str(out), folder=proj)
     assert code == 0 and (out / "Song.als").exists()
     # Damage: verify says so (exit 1, code verify_problems).
-    from abletoncommit.project import Repo
+    from dawcommit.project import Repo
 
     r0 = Repo.open(proj)
     h = next(iter(r0.store.list()))
@@ -289,7 +289,7 @@ def test_text_output(proj):
     code, out, err = run("switch", "nope", folder=proj)
     assert code == 1 and err.startswith("error:")
     code, out, _ = run("version")
-    assert out.startswith("acm ")
+    assert out.startswith("dcm ")
 
 
 def test_no_json_for_serve(proj):
@@ -298,8 +298,8 @@ def test_no_json_for_serve(proj):
 
 
 def test_classify():
-    from abletoncommit.project import Busy, NotRepo
-    from abletoncommit.store.manifest import NewerFormatError
+    from dawcommit.project import Busy, NotRepo
+    from dawcommit.store.manifest import NewerFormatError
 
     assert o.classify(NotRepo()).exit == 6
     assert o.classify(Busy()).exit == 5
@@ -308,7 +308,7 @@ def test_classify():
 
 
 def _bounce(proj, path, value):
-    from abletoncommit.als.als import LiveSet
+    from dawcommit.als.als import LiveSet
 
     p = os.path.join(proj, "Song.als")
     ls = LiveSet.load(p)

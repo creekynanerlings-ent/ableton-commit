@@ -30,14 +30,14 @@ EXIT_LATER = 5
 EXIT_UPGRADE = 6
 
 HINTS = {
-    "not_a_project": "run it in a project folder Ableton Commit tracks (acm init)",
+    "not_a_project": "run it in a project folder DAW Commit tracks (dcm init)",
     "project_busy": "the app or another command is working on the project: try again in a moment (or wait longer: --wait SECONDS)",
-    "newer_version_needed": "install the current Ableton Commit",
-    "unsaved_changes": 'commit them first: acm commit -m "..."',
-    "on_older_version": "go back to the latest version: acm goto latest",
-    "switch_unfinished": "run any acm command to let it finish or roll back the step; if it reports changed_since_switch, "
-                         "ask the user, then acm goto <version> --force",
-    "changes_parked_here": "bring them back or discard them first: acm parked",
+    "newer_version_needed": "install the current DAW Commit",
+    "unsaved_changes": 'commit them first: dcm commit -m "..."',
+    "on_older_version": "go back to the latest version: dcm goto latest",
+    "switch_unfinished": "run any dcm command to let it finish or roll back the step; if it reports changed_since_switch, "
+                         "ask the user, then dcm goto <version> --force",
+    "changes_parked_here": "bring them back or discard them first: dcm parked",
     "merge_conflict": "choose how to resolve: --strategy ours | theirs | both, or each by its key: --resolve <key>=<choice>",
     "set_open_in_live": "ask the user to save and close the set in Live; use --force only if it is not open",
 }
@@ -69,7 +69,7 @@ def classify(err: BaseException) -> CLIError:
         return CLIError("newer_version_needed", str(err))
     if isinstance(err, TouchedChanges):
         return CLIError("unsaved_changes", str(err), details={"files": err.paths},
-                        hint='the merge writes or deletes these files: commit them first (acm commit -m "..." FILES), or discard them')
+                        hint='the merge writes or deletes these files: commit them first (dcm commit -m "..." FILES), or discard them')
     if isinstance(err, MergeConflict):
         return CLIError("merge_conflict", str(err), conflicts=[conflict_json(c) for c in err.conflicts])
     if isinstance(err, Busy):

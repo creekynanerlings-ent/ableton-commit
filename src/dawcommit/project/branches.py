@@ -184,7 +184,7 @@ class BranchMixin:
         p = os.path.join(self.dir, ARCHIVED_DIR, name)
         if not os.path.exists(p):
             if name in self.branch_heads():
-                raise R3VError(f'archive branch "{name}" first (acm branch archive {name})')
+                raise R3VError(f'archive branch "{name}" first (dcm branch archive {name})')
             raise R3VError(f'no archived branch "{name}"')
         os.remove(p)
 

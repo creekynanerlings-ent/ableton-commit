@@ -29,7 +29,7 @@ class BackupJob:
     done: int = 0  # bytes copied
     total: int = 0
     samples: int = 0
-    result: dict | None = None  # as acm backup --collect --json gives it
+    result: dict | None = None  # as dcm backup --collect --json gives it
     message: str = ""
     seen: bool = False  # the page has shown the outcome
     stop: threading.Event = field(default_factory=threading.Event)

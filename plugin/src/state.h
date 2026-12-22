@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 
-namespace acm {
+namespace dcm {
 
 struct State {
     std::string project; // the Live project folder (UTF-8); "" until one is chosen
@@ -18,4 +18,4 @@ std::string encodeState(const State&);
 /// save: the plug-in then starts without a project).
 std::optional<State> decodeState(const std::string& bytes);
 
-} // namespace acm
+} // namespace dcm

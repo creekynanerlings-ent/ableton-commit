@@ -4,10 +4,10 @@ import gzip
 
 import pytest
 
-from abletoncommit.als.als import LiveSet
-from abletoncommit.als.fingerprint import fingerprint
-from abletoncommit.als.xmltree import Node, parse
-from abletoncommit.merge.merge import Result, merge, retail, three_way
+from dawcommit.als.als import LiveSet
+from dawcommit.als.fingerprint import fingerprint
+from dawcommit.als.xmltree import Node, parse
+from dawcommit.merge.merge import Result, merge, retail, three_way
 
 from ...conftest import UPSTREAM
 
@@ -69,7 +69,7 @@ def must_merge(base, ours, theirs, strategy, resolutions=None, deep=True) -> Res
 
 
 def test_fixtures_are_valid():
-    from abletoncommit.als.validate import validate
+    from dawcommit.als.validate import validate
 
     for f in sorted(PROJECT.glob("*.als")) + sorted((PROJECT / "Backup").glob("*.als")):
         if f.name.startswith("MergeTest-"):
@@ -78,7 +78,7 @@ def test_fixtures_are_valid():
 
 
 def test_identical_sides_is_noop():
-    from abletoncommit.diff.diff import diff
+    from dawcommit.diff.diff import diff
 
     base = fixture("SampleAbletonProject_v2.als")
     r = must_merge(base, base.clone(), base.clone(), "fail")
@@ -87,7 +87,7 @@ def test_identical_sides_is_noop():
 
 
 def test_save_only_noise_has_no_diff():
-    from abletoncommit.diff.diff import diff
+    from dawcommit.diff.diff import diff
 
     a = fixture("Backup/SampleAbletonProject [2026-09-28 200235].als")
     b = fixture("Backup/SampleAbletonProject [2026-09-28 200308].als")
@@ -97,7 +97,7 @@ def test_save_only_noise_has_no_diff():
 
 def test_real_split():
     """Split-A and Split-B were both edited by hand in Live from the same v2."""
-    from abletoncommit.diff.diff import envelopes
+    from dawcommit.diff.diff import envelopes
 
     base = fixture("SampleAbletonProject_v2.als")
     a, b = fixture("Split-A.als"), fixture("Split-B.als")
@@ -161,7 +161,7 @@ def test_real_split_automation_of_one_control_conflicts():
 def test_one_side_automation_merges_with_other_values():
     """Split-B's track (an Amp, muted, Volume automation) against ours only
     changing the Reverb: all of it kept."""
-    from abletoncommit.diff.diff import envelopes
+    from dawcommit.diff.diff import envelopes
 
     base = fixture("SampleAbletonProject_v2.als")
     ours = _v2_edit((V2_BOUNCE, REVERB + "DecayTime/Manual", "4000"))
