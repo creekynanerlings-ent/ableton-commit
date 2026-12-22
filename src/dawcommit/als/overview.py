@@ -18,15 +18,32 @@ from .xmltree import Node
 
 @dataclass
 class Locator:
+    """A locator in the arrangement.
+
+    Attributes:
+        name: Its name.
+        time: Where it is, in beats.
+    """
     name: str
     time: float  # beats
 
     def to_json(self) -> dict:
+        """The locator as JSON, with Go's field names."""
         return {"name": self.name, "time": self.time}
 
 
 @dataclass
 class ClipSummary:
+    """A clip as the overview shows it, with what its changes can be told by.
+
+    Attributes:
+        name: Its name.
+        color: Live's color index (-1 for none).
+        start: Where it starts in the arrangement, in beats.
+        end: Where it ends, in beats.
+        slot: For a session clip: the scene's index; -1 in the arrangement.
+        disabled: The clip is deactivated.
+    """
     name: str = ""
     color: int = -1
     start: float = 0.0  # beats (arrangement)
@@ -47,6 +64,7 @@ class ClipSummary:
     markers: str = ""  # warp markers
 
     def to_json(self) -> dict:
+        """The clip as JSON, with Go's field names."""
         return {"name": self.name, "color": self.color, "start": self.start, "end": self.end, "slot": self.slot,
                 "disabled": self.disabled, "gain": self.gain, "warp": self.warp, "warpMode": self.warp_mode,
                 "transpose": self.transpose, "sample": self.sample, "notes": self.notes, "loop": self.loop,
@@ -55,6 +73,14 @@ class ClipSummary:
 
 @dataclass
 class TrackSummary:
+    """A track as the overview shows it.
+
+    Attributes:
+        id: The track's Id.
+        name: Its name.
+        kind: ``midi``, ``audio``, ``group``, ``return`` or ``main``.
+        group: The Id of the group it's in ("" when none).
+    """
     id: str = ""
     name: str = ""
     named: bool = False  # the name was given (not one Live makes up and renumbers)
@@ -74,6 +100,7 @@ class TrackSummary:
     clips: list[ClipSummary] = field(default_factory=list)
 
     def to_json(self) -> dict:
+        """The track as JSON, with Go's field names."""
         return {"id": self.id, "name": self.name, "named": self.named, "kind": self.kind, "color": self.color,
                 "group": self.group, "folded": self.folded, "volume": self.volume, "muted": self.muted,
                 "solo": self.solo, "devices": list(self.devices), "instrument": self.instrument,
@@ -83,6 +110,18 @@ class TrackSummary:
 
 @dataclass
 class Overview:
+    """What a set looks like at a glance.
+
+    Attributes:
+        creator: The Live that saved it.
+        tempo: Its tempo.
+        time_sig: The time signature, numerator and denominator.
+        length: Where the last arrangement clip ends, in beats.
+        scenes: The scenes' names.
+        locators: The arrangement's locators.
+        tracks: The tracks, in order.
+        main: The main track.
+    """
     creator: str = ""
     tempo: float = 0.0
     time_sig: tuple[int, int] = (4, 4)  # numerator, denominator
@@ -93,6 +132,7 @@ class Overview:
     main: TrackSummary = field(default_factory=TrackSummary)
 
     def to_json(self) -> dict:
+        """The overview as JSON, with Go's field names (the app reads them)."""
         return {"creator": self.creator, "tempo": self.tempo, "timeSig": list(self.time_sig), "length": self.length,
                 "scenes": list(self.scenes), "locators": [x.to_json() for x in self.locators],
                 "tracks": [t.to_json() for t in self.tracks], "main": self.main.to_json()}
@@ -118,10 +158,26 @@ def _part(e: Node | None) -> str:
 
 
 def _db(gain: float) -> float:
+    """A gain as decibels, to one decimal (rounded as Go rounds).
+
+    Args:
+        gain: A linear gain (1 is 0 dB).
+
+    Returns:
+        The decibels; -1000 stands for minus infinity (a gain of 0).
+    """
     return round_go(200 * math.log10(gain)) / 10 if gain > 0 else -1000.0
 
 
 def _clip_summary(c: Clip) -> ClipSummary:
+    """A clip's summary: its place and color, and short hashes of its parts.
+
+    Args:
+        c: The clip.
+
+    Returns:
+        The summary (with gain, warping, transpose and sample for an audio clip).
+    """
     e = c.elem
     cs = ClipSummary(name=c.name, color=_color(e), start=c.start, end=c.end, slot=-1,
                      disabled=e.val("Disabled", "false") == "true",
@@ -182,6 +238,16 @@ def overview(s: LiveSet) -> Overview:
 
 
 def _summarize(e: Node, kind: str, id: str) -> TrackSummary:
+    """A track's summary: kind, color, group, mixer state, devices, instrument, clips.
+
+    Args:
+        e: The track's element.
+        kind: Its kind, as the overview names it (``midi``, ``audio``, ...).
+        id: Its Id.
+
+    Returns:
+        The summary.
+    """
     mixer = e.find("DeviceChain/Mixer")
     t = TrackSummary(id=id, kind=kind, color=_color(e))
     t.folded = e.val("TrackUnfolded", "true") == "false" and kind == "group"

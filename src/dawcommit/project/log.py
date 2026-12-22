@@ -17,6 +17,7 @@ if TYPE_CHECKING:  # (each mixin's self: the Repo they make up, __init__.py)
 class LogMixin:
     # --- history ---
 
+    """The Repo's history walks: ancestors, the log, and merge bases."""
     def ancestors(self: Repo, id: str) -> set[str]:
         """id and every version reachable through parents."""
         seen: set[str] = set()
@@ -30,6 +31,7 @@ class LogMixin:
         return seen
 
     def is_ancestor(self: Repo, a: str, b: str) -> bool:
+        """Whether version a is b or is reachable from it through parents."""
         return a in self.ancestors(b)
 
     def merge_base(self: Repo, a: str, b: str) -> str:
@@ -63,6 +65,19 @@ class LogMixin:
         return self.log_from([self.latest(), self.head()])
 
     def log_from(self: Repo, heads: list[str]) -> list[Manifest]:
+        """The versions reachable from some heads, newest first, each before its parents.
+
+        Heads that aren't here are skipped.
+
+        Args:
+            heads: The versions to start from.
+
+        Returns:
+            The versions' headers.
+
+        Raises:
+            R3VError: The history goes round in a loop.
+        """
         all_: dict[str, Manifest] = {}
         for h in heads:
             if not h or h in all_:
@@ -74,6 +89,8 @@ class LogMixin:
             for id in self.ancestors(h):
                 if id not in all_:
                     all_[id] = self.header(id)
+        # How many listed versions have each version as a parent: a version is listed
+        # only once all its children are (a topological sort, newest first).
         children: dict[str, int] = {}
         for m in all_.values():
             for p in m.parents or []:

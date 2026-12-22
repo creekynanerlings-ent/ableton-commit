@@ -10,6 +10,17 @@ from . import output as o
 
 
 def merge_options(args) -> MergeOptions:
+    """The merge options from the command line's ``--strategy`` and ``--resolve``.
+
+    Args:
+        args: The parsed command line.
+
+    Returns:
+        The strategy and the resolutions by conflict key.
+
+    Raises:
+        CLIError: A ``--resolve`` isn't ``KEY=ours|theirs|both``.
+    """
     res = {}
     for r in args.resolve:
         k, sep, v = r.rpartition("=")
@@ -40,6 +51,15 @@ class Session:
             self._recover(out)
 
     def _recover(self, out: o.Out) -> None:
+        """Puts back a switch left half-way, before the command runs.
+
+        When files changed after the switch stopped, nothing is put back and the
+        result says so (``unfinished``); otherwise it says what was restored
+        (``recovered``).
+
+        Args:
+            out: Where those notes go.
+        """
         r = self.repo
         id = r.unfinished_switch()
         if not id:

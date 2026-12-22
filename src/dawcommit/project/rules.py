@@ -31,11 +31,20 @@ FILE_NAME = ".r3v.yaml"
 
 
 class ProfileError(ValueError):
+    """The rules file can't be read, or something in it is invalid."""
     pass
 
 
 @dataclass
 class Handler:
+    """How a preset treats some files.
+
+    Attributes:
+        files: The patterns of the files it applies to.
+        merge: How they're merged (``ableton-set``: track by track).
+        samples: How their samples are found (``ableton``: from the set's file
+            references).
+    """
     files: list[str] = field(default_factory=list)
     merge: str = ""
     samples: str = ""
@@ -43,6 +52,20 @@ class Handler:
 
 @dataclass
 class Preset:
+    """A named set of rules for one kind of project (only R3V's ``ableton`` here).
+
+    Attributes:
+        name: The preset's name, as a rules file names it.
+        tool: The program the project belongs to, for people.
+        detect: Paths whose presence says a folder is this kind of project; a
+            trailing ``/`` means a folder.
+        ignore: Patterns of files left out of versions.
+        handlers: How particular files are treated.
+        running: The name of the program to check for before rewriting files.
+        kinds: File kinds (``set``, ``audio``, ...) by their patterns.
+        open_files: Patterns of the files that program keeps open.
+        priority: Which preset wins when several detect the same folder.
+    """
     name: str
     tool: str = ""
     detect: list[str] = field(default_factory=list)
@@ -80,34 +103,62 @@ NOT_PORTED = {"unity", "unreal", "godot", "design", "code"}
 
 @dataclass
 class Rule:
+    """One of the rules file's ``rules``: an ``ignore`` or a ``track`` pattern.
+
+    Attributes:
+        ignore: A pattern of files to leave out of versions.
+        track: A pattern of files to keep after all (undoes an ignore).
+    """
     ignore: str = ""
     track: str = ""
 
     def pattern(self) -> str:
+        """The rule's pattern, whichever kind it is."""
         return self.ignore or self.track
 
 
 @dataclass
 class Applied:
+    """Which preset applies to a folder of the project.
+
+    Attributes:
+        folder: The folder, relative to the project ("" for the project folder).
+        preset: The preset's name.
+        detected: It was detected from the folder, not named in a rules file.
+    """
     folder: str  # "" is the project folder
     preset: str
     detected: bool = False
 
     def to_json(self) -> dict:
+        """The entry as JSON, for ``--json`` output."""
         return {"folder": self.folder, "preset": self.preset, "detected": self.detected}
 
 
 @dataclass
 class Decision:
+    """Whether a path is left out of versions, and the rule that decides it.
+
+    Attributes:
+        ignored: It's left out.
+        by: The deciding rule, for people (e.g. ``rule 2: ignore "**/Exports/"``).
+    """
     ignored: bool
     by: str  # e.g. `rule 2: ignore "**/Exports/"`
 
     def to_json(self) -> dict:
+        """The decision as JSON, for ``--json`` output."""
         return {"ignored": self.ignored, "by": self.by}
 
 
 @dataclass
 class _Applied:
+    """A preset applied to a folder, with the preset itself.
+
+    Attributes:
+        applied: The folder and the preset's name.
+        preset: The preset (None for one this port doesn't have).
+    """
     applied: Applied
     preset: Preset | None
 
@@ -144,8 +195,22 @@ class Profile:
 
     @classmethod
     def parse(cls, data: bytes, root: str) -> Profile:
+        """Rules from the contents of a ``.r3v.yaml``.
+
+        Args:
+            data: The file's contents.
+            root: The project folder (for detecting presets of folders the file
+                doesn't name).
+
+        Returns:
+            The rules.
+
+        Raises:
+            ProfileError: The file isn't valid YAML, has an unknown field, a bad
+                pattern or version, or names a preset this port lacks.
+        """
         try:
-            f = yaml.safe_load(data.decode("utf-8")) if data.strip() else {}
+            f = yaml.safe_load(data.decode("utf-8")) if data.strip() else {}  # an empty file: all defaults
         except (yaml.YAMLError, UnicodeDecodeError) as e:
             raise ProfileError(f"{FILE_NAME}: {_plain_yaml_error(e)}") from None
         if f is None:
@@ -165,7 +230,7 @@ class Profile:
             if not isinstance(r, dict) or set(r) - {"ignore", "track"}:
                 raise ProfileError(f"{FILE_NAME}: rule {i}: write either ignore: or track: (one per rule)")
             rule = Rule(ignore=str(r.get("ignore") or ""), track=str(r.get("track") or ""))
-            if bool(rule.ignore) == bool(rule.track):
+            if bool(rule.ignore) == bool(rule.track):  # exactly one of the two
                 raise ProfileError(f"{FILE_NAME}: rule {i}: write either ignore: or track: (one per rule)")
             try:
                 check_pattern(rule.pattern())
@@ -179,6 +244,7 @@ class Profile:
         presets = f.get("presets") or {}
         if not isinstance(presets, dict):
             raise ProfileError(f"{FILE_NAME}: presets: a folder and a preset per line")
+        # No presets: field: the presets are detected from the folders, as with no file.
         if not presets:
             p._applied = cls.detect(root)._applied
         else:
@@ -187,7 +253,7 @@ class Profile:
             folder = _clean_folder(str(folder))
             named[folder.lower()] = True
             name = str(name)
-            if name == "none":
+            if name == "none":  # "none": no preset for this folder
                 p._applied.append(_Applied(Applied(folder, "none"), None))
                 continue
             if name not in BUILTIN:
@@ -240,11 +306,13 @@ class Profile:
                     queue.append((sub, depth + 1))
 
     def _sort(self) -> None:
+        """Orders the applied presets deepest folder first, so the nearest one is found first."""
         self._applied.sort(key=lambda a: -len(a.applied.folder))  # stable
 
     # --- questions ---
 
     def applied(self) -> list[Applied]:
+        """Which preset applies to which folder, by folder."""
         return sorted((a.applied for a in self._applied), key=lambda a: a.folder)
 
     def _preset_for(self, rel: str) -> tuple[_Applied | None, str]:
@@ -282,6 +350,15 @@ class Profile:
         return Decision(False, "no rule leaves it out")
 
     def ignored(self, rel: str, is_dir: bool) -> bool:
+        """Whether a path is left out of versions.
+
+        Args:
+            rel: The path, slash-separated, relative to the project folder.
+            is_dir: It's a folder.
+
+        Returns:
+            True when it's left out (``explain`` says why).
+        """
         return self.explain(rel, is_dir).ignored
 
     def skip_dir(self, rel: str) -> bool:
@@ -295,6 +372,14 @@ class Profile:
         return self.ignored(rel, True)
 
     def handler(self, rel: str) -> Handler:
+        """How a file is treated: the first handler of its folder's preset that matches it.
+
+        Args:
+            rel: The path, slash-separated, relative to the project folder.
+
+        Returns:
+            The handler, or an empty one when none applies.
+        """
         a, sub = self._preset_for(rel)
         if a is not None and a.preset is not None:
             for h in a.preset.handlers:
@@ -319,9 +404,11 @@ class Profile:
         return "other"
 
     def running(self) -> list[str]:
+        """The programs to check for before rewriting files, one per applied preset that names one."""
         return [a.preset.running for a in self._applied if a.preset is not None and a.preset.running]
 
     def tool(self) -> str:
+        """The program the project belongs to (the project folder's preset first; "" when none)."""
         for a in reversed(self._applied):  # the project folder's first
             if a.preset is not None and a.preset.tool:
                 return a.preset.tool
@@ -343,6 +430,15 @@ SUBPROJECT_FOLDERS = 2000
 
 
 def _detects(pr: Preset, root: str) -> bool:
+    """Whether a preset detects a folder as its kind of project.
+
+    Args:
+        pr: The preset.
+        root: The folder.
+
+    Returns:
+        True when any of its detect paths is there.
+    """
     for d in pr.detect:
         if d.endswith("/"):
             if os.path.isdir(os.path.join(root, d.rstrip("/"))):
@@ -384,11 +480,20 @@ def core(rel: str, is_dir: bool) -> str:
 
 
 def _clean_folder(f: str) -> str:
+    """A folder as written in a rules file, as a slash-separated relative path ("" for the project folder)."""
     f = f.strip().replace("\\", "/").strip("/").removeprefix("./")
     return "" if f == "." else f
 
 
 def _ends_with(pat: str) -> str | None:
+    """The file ending a simple ``*<ending>`` pattern matches.
+
+    Args:
+        pat: A pattern.
+
+    Returns:
+        The ending, lowercased, or None when the pattern is anything else.
+    """
     pat = pat.strip().lower()
     if not pat.startswith("*"):
         return None
@@ -399,6 +504,14 @@ def _ends_with(pat: str) -> str | None:
 
 
 def _parse_version(v: str) -> tuple[int, int, int] | None:
+    """A version like ``0.1.0`` or ``v1.2`` (a ``-suffix`` ignored).
+
+    Args:
+        v: The version as written.
+
+    Returns:
+        Major, minor and patch, or None when it isn't a version.
+    """
     parts = v.strip().removeprefix("v").split("-", 1)[0].split(".")
     if not parts or len(parts) > 3:
         return None
@@ -412,6 +525,7 @@ def _parse_version(v: str) -> tuple[int, int, int] | None:
 
 
 def _plain_yaml_error(e: Exception) -> str:
+    """A YAML error's message on one line."""
     return " ".join(str(e).split())
 
 
@@ -430,6 +544,14 @@ def _go_quote(s: str) -> str:
 
 
 def check_pattern(p: str) -> None:
+    """Checks that a pattern is valid.
+
+    Args:
+        p: The pattern.
+
+    Raises:
+        ProfileError: It's empty, or a segment isn't a valid Go path pattern.
+    """
     if not p.strip():
         raise ProfileError("empty pattern")
     for seg in p.strip("/").split("/"):
@@ -442,6 +564,20 @@ def check_pattern(p: str) -> None:
 
 
 def match_path(pattern: str, rel: str, is_dir: bool) -> bool:
+    """Whether a path matches a rules pattern, the way R3V (and .gitignore) does.
+
+    Matching ignores letter case. A pattern with a ``/`` inside is anchored at
+    the project folder and may use ``**``; one without matches the path's name
+    or any folder above it; a trailing ``/`` matches folders only.
+
+    Args:
+        pattern: The pattern.
+        rel: The path, slash-separated, relative to the project folder.
+        is_dir: It's a folder.
+
+    Returns:
+        True when it matches.
+    """
     pattern = pattern.strip().lower()
     rel = rel.lower()
     dir_only = pattern.endswith("/")
@@ -476,6 +612,7 @@ def _glob_segs(pat: list[str], segs: list[str]) -> bool:
 
 
 def _match(pattern: str, name: str) -> bool:
+    """Go's path.Match of a name, with a malformed pattern matching nothing."""
     try:
         return go_match(pattern, name)
     except ValueError:
@@ -496,26 +633,39 @@ def go_match(pattern: str, name: str) -> bool:
 
 
 def _translate(p: str) -> str:
+    """A Go path.Match pattern as a regular expression.
+
+    Args:
+        p: The pattern.
+
+    Returns:
+        The regular expression's source.
+
+    Raises:
+        ValueError: The pattern is malformed.
+    """
     out = []
     i = 0
     while i < len(p):
         c = p[i]
         if c == "*":
-            out.append("[^/]*")
+            out.append("[^/]*")  # * and ? never cross a folder: they stop at /
         elif c == "?":
             out.append("[^/]")
-        elif c == "\\":
+        elif c == "\\":  # \x: x itself
             i += 1
             if i >= len(p):
                 raise ValueError("bad pattern")
             out.append(re.escape(p[i]))
-        elif c == "[":
+        elif c == "[":  # a class: [abc], [a-z], or [^...] for any other character
             i += 1
             neg = i < len(p) and p[i] == "^"
             if neg:
                 i += 1
             parts = []
             first = True
+            # The class's characters and ranges, up to the closing ] (an empty class,
+            # or a bare - or ] inside one, is an error, as in Go).
             while True:
                 if i >= len(p):
                     raise ValueError("bad pattern")
@@ -540,6 +690,19 @@ def _translate(p: str) -> str:
 
 
 def _class_char(p: str, i: int) -> tuple[str, int]:
+    """One character of a ``[...]`` class, escapes taken into account.
+
+    Args:
+        p: The pattern.
+        i: Where the character starts.
+
+    Returns:
+        The character and the index after it.
+
+    Raises:
+        ValueError: The pattern ends there, or has ``-`` or ``]`` where a
+            character belongs.
+    """
     if i >= len(p):
         raise ValueError("bad pattern")
     c = p[i]

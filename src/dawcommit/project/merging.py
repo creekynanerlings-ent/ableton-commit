@@ -34,6 +34,11 @@ TEXT_KEY_PREFIX = "text:"
 
 
 class TouchedChanges(Dirty):
+    """The merge would write or delete files that have unsaved changes.
+
+    Attributes:
+        paths: Those files.
+    """
     def __init__(self, paths: list[str]) -> None:
         self.paths = paths
         shown = ", ".join(paths[:10]) + (f" and {len(paths) - 10} more" if len(paths) > 10 else "")
@@ -43,6 +48,19 @@ class TouchedChanges(Dirty):
 
 @dataclass
 class ConflictItem:
+    """A conflict a merge can't decide on its own, as people and the page see it.
+
+    Attributes:
+        key: What to decide it by (in MergeOptions.resolutions).
+        file: The file.
+        unit: What in the file: a track (e.g. AudioTrack "Bass"), or the file.
+        description: What happened on each side.
+        can_keep_both: ``both`` is a choice (keep theirs beside ours).
+        hunk: For a text file: the hunk's number.
+        base: For a text hunk: the lines as they were.
+        ours: For a text hunk: our lines.
+        theirs: For a text hunk: their lines.
+    """
     key: str  # pass back in MergeOptions.resolutions
     file: str
     unit: str  # e.g. AudioTrack "Bass", or the file itself
@@ -67,6 +85,12 @@ class ConflictItem:
 
 
 class MergeConflict(R3VError):
+    """A merge stopped: some conflicts need a decision.
+
+    Attributes:
+        conflicts: The conflicts.
+        log: What the merge did before it stopped.
+    """
     code = "merge_conflict"
 
     def __init__(self, conflicts: list[ConflictItem], log: list[str]) -> None:
@@ -78,14 +102,32 @@ class MergeConflict(R3VError):
 
 @dataclass
 class MergeOptions:
+    """How a merge decides conflicts.
+
+    Attributes:
+        strategy: For conflicts without a resolution: ``fail``, ``ours``,
+            ``theirs`` or ``both``.
+        resolutions: Choices by conflict key.
+        resolved: Files as they should be, by path (from the page).
+    """
     strategy: str = "fail"  # for conflicts without a resolution: fail | ours | theirs | both
     resolutions: dict[str, str] = field(default_factory=dict)  # by ConflictItem.key
     resolved: dict[str, bytes] = field(default_factory=dict)  # files as they should be, by path
 
     def choice(self, key: str) -> str:
+        """The choice for a conflict: its resolution, else the strategy."""
         return self.resolutions.get(key) or self.strategy or "fail"
 
     def for_set(self, path: str) -> tuple[str, dict[str, str]]:
+        """The options for one Live Set's merge.
+
+        Args:
+            path: The set's path.
+
+        Returns:
+            The strategy, and the resolutions of the set's conflicts by their key
+            inside the set.
+        """
         prefix = path + SET_KEY_SEP
         return self.strategy or "fail", {k[len(prefix):]: v for k, v in self.resolutions.items()
                                          if k.startswith(prefix)}
@@ -94,6 +136,7 @@ class MergeOptions:
 class MergeMixin:
     # --- merging ---
 
+    """The Repo's merging: of files, Live Sets track by track, and text files hunk by hunk."""
     def merge_set(self: Repo, path: str, base_hash: str, ours_hash: str, theirs_hash: str,
                   opts: MergeOptions) -> tuple[FileEntry, list[str], list[ConflictItem]]:
         """One Live Set changed on both sides, merged track by track."""
@@ -161,6 +204,9 @@ class MergeMixin:
         bf, of, tf = base.file_map(), ours.file_map(), theirs.file_map()
         log: list[str] = []
 
+        # Moves one side made, applied to the other side's file list and to the base's,
+        # so the three lists compare by the file's new path (the other side's edits
+        # follow the file to where it went).
         def follow(moves, other: dict[str, FileEntry], who: str) -> None:
             for m in moves:
                 e = other.get(m.from_)
@@ -175,6 +221,7 @@ class MergeMixin:
                     bf[m.to] = FileEntry(m.to, e.hash, e.size)
 
         ours_moves, theirs_moves = self.renames_between(base, ours), self.renames_between(base, theirs)
+        # A file both sides moved, to different places: ours' place wins.
         moved_by_us = {m.from_: m.to for m in ours_moves}
         theirs_only = []
         for m in theirs_moves:
@@ -194,13 +241,14 @@ class MergeMixin:
         files: list[FileEntry] = []
         conflicts: list[ConflictItem] = []
         none = FileEntry("", "", 0)
+        # Each path, by the content hash on each side ("" where the file isn't there).
         for p in sorted(paths, key=lambda s: s.encode("utf-8", "surrogateescape")):
             b, o, t = bf.get(p, none), of.get(p, none), tf.get(p, none)
-            if o.hash == t.hash or t.hash == b.hash:
+            if o.hash == t.hash or t.hash == b.hash:  # both the same, or theirs left it as it was: ours (nothing, if ours deleted it)
                 if o.hash:
                     files.append(o)
                 continue
-            if o.hash == b.hash:
+            if o.hash == b.hash:  # only theirs changed it (or deleted it)
                 if t.hash:
                     files.append(t)
                     log.append("took theirs: " + p)
@@ -208,17 +256,18 @@ class MergeMixin:
                     log.append("deleted (theirs): " + p)
                 continue
             # Changed on both sides.
-            if p in opts.resolved:
+            if p in opts.resolved:  # the page sent the file as it should be
                 h = self.store.put_bytes(opts.resolved[p])
                 files.append(FileEntry(p, h, len(opts.resolved[p])))
                 log.append(p + ": changed on both sides -> as given")
                 continue
-            if is_set(p) and b.hash and o.hash and t.hash:
+            if is_set(p) and b.hash and o.hash and t.hash:  # a Live Set both changed: merged track by track
                 entry, set_log, set_conflicts = self.merge_set(p, b.hash, o.hash, t.hash, opts)
                 log += set_log
                 conflicts += set_conflicts
                 files.append(entry)
                 continue
+            # Another file both changed: merged line by line when it's text.
             if b.hash and o.hash and t.hash and self.rules().handler(p).merge != "ableton-set":
                 text_entry, text_log, hunks = self.merge_text(p, b.hash, o.hash, t.hash, opts)
                 if text_entry is not None:
@@ -229,6 +278,8 @@ class MergeMixin:
                 if hunks:  # decided hunk by hunk: the file stays out until all are
                     conflicts += hunks
                     continue
+            # Still undecided (binary, or one side deleted it): the choice for the whole
+            # file decides; without one it's a conflict.
             what = "changed on both sides"
             if not o.hash:
                 what = "deleted by you, changed by others"
@@ -261,6 +312,7 @@ class MergeMixin:
         merged = Manifest(version=mf.FORMAT, parents=[ours.id, theirs.id], author=author, author_id=author_id,
                      time=now_rfc3339(), message="Merge versions", files=files)
         ext: dict[str, FileEntry] = {}
+        # Samples outside the project, packs and missing samples: from both sides.
         for e in (theirs.external or []) + (ours.external or []):
             ext[e.path] = e  # ours wins
         merged.external = sorted(ext.values(), key=lambda e: e.path.encode("utf-8", "surrogateescape")) or None
@@ -481,6 +533,7 @@ def theirs_name(p: str, taken: set[str]) -> str:
 
 
 def _breaks_json(data: list[bytes], merged: bytes) -> bool:
+    """Whether a text merge turned valid JSON files into invalid JSON."""
     def valid(b: bytes) -> bool:
         try:
             json.loads(b)

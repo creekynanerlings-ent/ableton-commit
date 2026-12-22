@@ -33,6 +33,7 @@ def is_pointee_tag(tag: str) -> bool:
 
 
 class NotALiveSet(ValueError):
+    """The file parses as XML but isn't a Live Set (no ``<LiveSet>``)."""
     pass
 
 
@@ -43,16 +44,35 @@ UNREADABLE = (OSError, EOFError, zlib.error, ValueError)
 
 
 def _gunzip(data: bytes) -> bytes:
+    """The decompressed content of gzip data."""
     return gzip.decompress(data)
 
 
 class LiveSet:
+    """A Live Set's XML tree, and where it was loaded from.
+
+    Attributes:
+        root: The document's root node (``<Ableton>``).
+        path: The file it was loaded from ("" when made in memory).
+    """
     def __init__(self, root: Node, path: str = "") -> None:
         self.root = root
         self.path = path
 
     @classmethod
     def load(cls, path: str) -> LiveSet:
+        """Reads a ``.als`` file.
+
+        Args:
+            path: The file's path.
+
+        Returns:
+            The set.
+
+        Raises:
+            ValueError: It isn't gzip, isn't XML, or isn't a Live Set (the message
+                names the file).
+        """
         with open(path, "rb") as f:
             data = f.read()
         try:
@@ -69,12 +89,24 @@ class LiveSet:
 
     @classmethod
     def from_xml(cls, data: bytes) -> LiveSet:
+        """A set from its (decompressed) XML.
+
+        Args:
+            data: The XML bytes.
+
+        Returns:
+            The set.
+
+        Raises:
+            NotALiveSet: The XML has no ``<LiveSet>``.
+        """
         root = xmltree.parse(data)
         if root.child("LiveSet") is None:
             raise NotALiveSet("not a Live Set: missing <LiveSet>")
         return cls(root)
 
     def xml(self) -> bytes:
+        """The set's XML, byte for byte as Live wrote it when the tree is untouched."""
         return xmltree.serialize(self.root)
 
     def gzip(self) -> bytes:
@@ -85,6 +117,11 @@ class LiveSet:
         return buf.getvalue()
 
     def save(self, path: str) -> None:
+        """Writes the set as a ``.als`` file, whole or not at all.
+
+        Args:
+            path: Where to write it.
+        """
         # Whole or not at all: a set half written is a set lost.
         write_atomic(path, self.gzip())
 
@@ -95,36 +132,52 @@ class LiveSet:
     # --- accessors ---
 
     def live_set(self) -> Node:
+        """The ``<LiveSet>`` element."""
         return self.root.need("LiveSet")
 
     def creator(self) -> str:
+        """The Live that saved the set (the root's Creator, e.g. ``Ableton Live 12.3.1``)."""
         return self.root.attr("Creator")
 
     def tempo(self) -> str:
+        """The tempo, as written in the set ("" when it has none)."""
         return self.live_set().val("MainTrack/DeviceChain/Mixer/Tempo/Manual", "")
 
     def next_pointee_id(self) -> int:
+        """The set's NextPointeeId: the next id free for an automation or modulation target."""
         return atoi(self.live_set().val("NextPointeeId", "0"))[0]
 
     def set_next_pointee_id(self, v: int) -> None:
+        """Sets the set's NextPointeeId."""
         self.live_set().need("NextPointeeId").set("Value", str(v))
 
     def tracks_elem(self) -> Node:
+        """The ``<Tracks>`` element."""
         return self.live_set().need("Tracks")
 
     def tracks(self) -> list[Track]:
+        """The set's tracks (MIDI, audio, group and return), in order."""
         return [Track(e) for e in self.tracks_elem().children if e.tag in TRACK_TAGS]
 
     def track_by_id(self) -> dict[str, Track]:
+        """The set's tracks by their Id."""
         return {t.id: t for t in self.tracks()}
 
     def scene_count(self) -> int:
+        """How many scenes the set has."""
         return len(self.live_set().need("Scenes").children)
 
     def pointee_elements(self) -> list[Node]:
+        """Every element with an Id that automation or modulation can point at."""
         return [e for e in self.root.iter() if e.has("Id") and is_pointee_tag(e.tag)]
 
     def sample_refs(self) -> list[SampleRef]:
+        """Every sample the set refers to, as its file references say.
+
+        Returns:
+            One entry per SampleRef with a FileRef (a sample used twice is listed
+            twice).
+        """
         out = []
         for sr in self.root.iter("SampleRef"):
             fr = sr.child("FileRef")
@@ -141,6 +194,7 @@ class LiveSet:
         return out
 
     def plugins(self) -> list[str]:
+        """The plugins the set uses, as name and format (e.g. ``Vital VST3``), sorted, each once."""
         return sorted({device_label(d) for d in self.root.iter("PluginDevice")})
 
     def plugin_refs(self) -> list[PluginRef]:
@@ -185,6 +239,17 @@ class LiveSet:
 
 @dataclass
 class SampleRef:
+    """A sample a set refers to, as its FileRef records it.
+
+    Attributes:
+        path: The absolute path Live saved.
+        relative_path: The path relative to RelativePathType's base.
+        relative_path_type: What the relative path is relative to (Live's code:
+            project, library, ...).
+        pack: The Live Pack it comes from ("" when none).
+        file_size: The size Live recorded.
+        crc: The checksum Live recorded.
+    """
     path: str
     relative_path: str
     relative_path_type: str
@@ -222,6 +287,11 @@ def _vst3_uid(u: Node) -> str:
 
 
 class Track:
+    """A track of a set: a view on its element.
+
+    Attributes:
+        elem: The track's element (``<MidiTrack>``, ``<AudioTrack>``, ...).
+    """
     __slots__ = ("elem",)
 
     def __init__(self, elem: Node) -> None:
@@ -229,28 +299,39 @@ class Track:
 
     @property
     def kind(self) -> str:
+        """The track's kind: its element's tag (``MidiTrack``, ``AudioTrack``, ``GroupTrack``, ``ReturnTrack``)."""
         return self.elem.tag
 
     @property
     def id(self) -> str:
+        """The track's Id (Live keeps it across saves)."""
         return self.elem.attr("Id")
 
     @property
     def name(self) -> str:
+        """The name Live shows for the track."""
         return self.elem.val("Name/EffectiveName", "")
 
     @property
     def group_id(self) -> str:
+        """The Id of the group track it's in (``-1`` when none)."""
         return self.elem.val("TrackGroupId", "-1")
 
     def devices(self) -> list[Node]:
+        """The devices on the track, in order."""
         d = self.elem.find("DeviceChain/DeviceChain/Devices")
         return d.children if d is not None else []
 
     def device_names(self) -> list[str]:
+        """The names of the devices on the track, in order."""
         return [device_label(d) for d in self.devices()]
 
     def clips(self) -> list[Clip]:
+        """The track's clips: arrangement clips first, then session clips by slot.
+
+        Returns:
+            The clips (empty for a track with no sequencer, such as a return).
+        """
         out: list[Clip] = []
         seq = self.elem.find("DeviceChain/MainSequencer")
         if seq is None:
@@ -270,6 +351,16 @@ class Track:
 
 @dataclass
 class Clip:
+    """A clip on a track.
+
+    Attributes:
+        kind: ``MidiClip`` or ``AudioClip``.
+        name: Its name.
+        start: Where it starts, in beats.
+        end: Where it ends, in beats.
+        location: ``arrangement``, or ``session[<slot>]`` for a session clip.
+        elem: The clip's element.
+    """
     kind: str
     name: str
     start: float
@@ -279,6 +370,15 @@ class Clip:
 
 
 def _new_clip(c: Node, location: str) -> Clip:
+    """A Clip from a clip element.
+
+    Args:
+        c: The ``<MidiClip>`` or ``<AudioClip>`` element.
+        location: Where it is (``arrangement`` or ``session[<slot>]``).
+
+    Returns:
+        The clip.
+    """
     start = parse_float(c.val("CurrentStart", "0"))[0]
     end = parse_float(c.val("CurrentEnd", "0"))[0]
     return Clip(kind=c.tag, name=c.val("Name", ""), start=start, end=end, location=location, elem=c)

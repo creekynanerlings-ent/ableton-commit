@@ -1,0 +1,50 @@
+name: release
+# Pushing a tag v<version> (the /release skill does it) builds the
+# installers and makes a DRAFT GitHub Release with them and the version's
+# notes from CHANGELOG.md. Nothing is public until the draft is published.
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  check:
+    # The tag names the version the code says, and the changelog has notes
+    # for it: else no release.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: the tag is the version in src/dawcommit/__init__.py
+        run: |
+          v=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/dawcommit/__init__.py | head -1)
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, but __version__ is $v"
+            exit 1
+          fi
+      - name: CHANGELOG.md has notes for it
+        run: python3 scripts/release_notes.py "$GITHUB_REF_NAME" > /dev/null
+
+  build:
+    needs: check
+    uses: ./.github/workflows/installers.yml
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          path: artifacts
+      - name: draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          python3 scripts/release_notes.py "$v" > notes.md
+          pkg="artifacts/daw-commit-macOS/DAW Commit $v.pkg"
+          exe="artifacts/daw-commit-Windows/DAW Commit $v Setup.exe"
+          mv "artifacts/daw-commit-Windows/DAW Commit Setup.exe" "$exe"
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "DAW Commit $v" --notes-file notes.md "$pkg" "$exe"

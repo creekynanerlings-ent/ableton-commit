@@ -39,10 +39,20 @@ GLOBAL_SECTIONS = (
 
 
 def section_elems(s: LiveSet, sec: Section) -> list[Node | None]:
+    """A section's elements in a set.
+
+    Args:
+        s: The set.
+        sec: The section.
+
+    Returns:
+        One element per path of the section (None where the set has none).
+    """
     return [s.live_set().find(p) for p in sec.paths]
 
 
 def section_fingerprint(s: LiveSet, sec: Section) -> str:
+    """A section's content in a set as one fingerprint, for comparing it whole."""
     return "|".join(fingerprint(e) for e in section_elems(s, sec))
 
 
@@ -75,6 +85,15 @@ def leaves(e: Node) -> dict[str, str]:
 
 @dataclass
 class TrackChange:
+    """How one track differs between two sets.
+
+    Attributes:
+        track_id: The track's Id.
+        name: Its name (in the newer set, when it's there).
+        kind: Its kind (``MidiTrack``, ``AudioTrack``, ...).
+        status: ``added``, ``removed`` or ``modified``.
+        details: What changed, one line each (devices, clips, mixer, automation).
+    """
     track_id: str
     name: str
     kind: str
@@ -82,6 +101,7 @@ class TrackChange:
     details: list[str] = field(default_factory=list)
 
     def weight(self) -> str:
+        """How much the change matters, as ``diff.weight`` ranks it (e.g. arrangement, mix, tidy)."""
         from .weight import track_weight
 
         return track_weight(self)
@@ -89,14 +109,29 @@ class TrackChange:
 
 @dataclass
 class SetDiff:
+    """What changed between two Live Sets.
+
+    Attributes:
+        global_changes: Set-wide changes, one line each (tempo, sections, main
+            track automation).
+        track_changes: The tracks added, removed or modified.
+        order_changed: The tracks both sets have are in a different order.
+    """
     global_changes: list[str] = field(default_factory=list)
     track_changes: list[TrackChange] = field(default_factory=list)
     order_changed: bool = False
 
     def empty(self) -> bool:
+        """Whether nothing changed."""
         return not self.global_changes and not self.track_changes and not self.order_changed
 
     def render(self) -> str:
+        """The diff as text, as ``dcm diff`` prints it.
+
+        Returns:
+            One line per change (``+`` added, ``-`` removed, ``~`` modified), each
+            track's details indented under it; ``(no changes)`` when empty.
+        """
         if self.empty():
             return "(no changes)"
         lines = ["~ " + g for g in self.global_changes]
@@ -109,6 +144,7 @@ class SetDiff:
         return "\n".join(lines)
 
     def weight(self) -> str:
+        """The heaviest change in the set, as ``diff.weight`` ranks it."""
         from .weight import set_weight
 
         return set_weight(self)
@@ -123,10 +159,20 @@ def db_text(gain: str) -> str:
 
 
 def _py_g(f: float) -> str:
+    """A float as Python's ``{:g}`` writes it (as R3V's prototype printed clip times)."""
     return f"{f:g}"
 
 
 def _mixer_details(a: Track, b: Track) -> list[str]:
+    """What changed in a track's mixer: volume, pan, track on, solo, sends.
+
+    Args:
+        a: The track in the older set.
+        b: The track in the newer set.
+
+    Returns:
+        One line per changed setting, old -> new.
+    """
     out = []
     ma, mb = a.elem.find("DeviceChain/Mixer"), b.elem.find("DeviceChain/Mixer")
     va, vb = _val(ma, "Volume/Manual"), _val(mb, "Volume/Manual")
@@ -153,6 +199,7 @@ def _mixer_details(a: Track, b: Track) -> list[str]:
 
 
 def _val(n: Node | None, path: str) -> str:
+    """A value under a node, or "" when the node is missing."""
     return n.val(path, "") if n is not None else ""
 
 
@@ -162,30 +209,44 @@ def opcodes(a: list[str], b: list[str]) -> list[tuple[str, int, int, int, int]]:
 
 
 def _device_details(a: Track, b: Track) -> list[str]:
+    """What changed in a track's devices.
+
+    When devices were added, removed or reordered, only that is listed;
+    otherwise each changed device lists the parameters that changed (or how many
+    internal values did).
+
+    Args:
+        a: The track in the older set.
+        b: The track in the newer set.
+
+    Returns:
+        One line per change.
+    """
     da, dbs = a.devices(), b.devices()
     na, nb = a.device_names(), b.device_names()
     out: list[str] = []
     if na != nb:
-        for tag, i1, i2, j1, j2 in opcodes(na, nb):
+        for tag, i1, i2, j1, j2 in opcodes(na, nb):  # the devices added and removed, by name, as difflib pairs them
             if tag in ("delete", "replace"):
                 out += ["- device " + n for n in na[i1:i2]]
             if tag in ("insert", "replace"):
                 out += ["+ device " + n for n in nb[j1:j2]]
         return out
+    # The same devices in the same order: what changed inside each.
     for dev_a, dev_b, label in zip(da, dbs, na, strict=False):
         if fingerprint(dev_a) == fingerprint(dev_b):
             continue
         if dev_a.tag == "PluginDevice":
             out += _plugin_details(dev_a, dev_b, label)
             continue
-        la, lb = leaves(dev_a), leaves(dev_b)
+        la, lb = leaves(dev_a), leaves(dev_b)  # every value in the device, by its path
         params: set[str] = set()
         changed = 0
         for k in sorted(la.keys() | lb.keys()):
             if la.get(k) == lb.get(k) and (k in la) == (k in lb):
                 continue
             changed += 1
-            if k.endswith("/Manual@Value"):
+            if k.endswith("/Manual@Value"):  # a parameter's own value (Live's parameters keep it in Manual)
                 params.add(k.split("/")[1])
         shown = sorted(params)
         if shown:
@@ -197,6 +258,16 @@ def _device_details(a: Track, b: Track) -> list[str]:
 
 
 def _plugin_details(a: Node, b: Node, label: str) -> list[str]:
+    """What changed in a plugin device: its exposed parameters and its opaque state.
+
+    Args:
+        a: The device in the older set.
+        b: The device in the newer set.
+        label: The device's label.
+
+    Returns:
+        One line per kind of change (``settings changed`` when neither shows it).
+    """
     out = []
 
     def params(d: Node) -> dict[str, str]:
@@ -222,11 +293,21 @@ CLIP_PARTS = {"Notes": "notes", "Fades": "fades", "Loop": "loop", "WarpMarkers":
 
 
 def _clip_key(c: Clip) -> str:
+    """A clip's sort and match key, written as R3V writes it (a Python tuple's str)."""
     # str() of the Python tuple R3V's prototype sorted by, as R3V writes it.
     return f"('{c.kind}', '{c.name}', '{c.location}', {c.start!r}, {c.end!r})"
 
 
 def _clip_details(a: Track, b: Track) -> list[str]:
+    """What changed in a track's clips: added, removed, and which parts of the rest.
+
+    Args:
+        a: The track in the older set.
+        b: The track in the newer set.
+
+    Returns:
+        One line per clip.
+    """
     ca = {_clip_key(c): c for c in a.clips()}
     cb = {_clip_key(c): c for c in b.clips()}
     out = []
@@ -291,6 +372,15 @@ def envelopes(unit: Node | None) -> dict[str, str]:
 
 
 def _automation_details(a: Node | None, b: Node | None) -> list[str]:
+    """Automation envelopes added, removed and changed between two units.
+
+    Args:
+        a: The unit (track or main track) in the older set, or None.
+        b: The unit in the newer set, or None.
+
+    Returns:
+        One line per envelope, by its parameter's label.
+    """
     ea, eb = envelopes(a), envelopes(b)
     out = ["- automation " + k for k in sorted(ea) if k not in eb]
     out += ["+ automation " + k for k in sorted(eb) if k not in ea]
@@ -299,6 +389,16 @@ def _automation_details(a: Node | None, b: Node | None) -> list[str]:
 
 
 def diff_tracks(a: Track, b: Track) -> list[str]:
+    """What changed in a track both sets have.
+
+    Args:
+        a: The track in the older set.
+        b: The track in the newer set.
+
+    Returns:
+        The changes, one line each (rename, group, devices, clips, mixer,
+        automation); ``~ other changes`` when none of those shows it.
+    """
     details = []
     # EffectiveName also changes when Live renumbers auto-named tracks; only a
     # UserName change is a rename.
@@ -314,6 +414,16 @@ def diff_tracks(a: Track, b: Track) -> list[str]:
 
 
 def diff(a: LiveSet, b: LiveSet) -> SetDiff:
+    """The semantic diff of two Live Sets.
+
+    Args:
+        a: The older set.
+        b: The newer set.
+
+    Returns:
+        The set-wide changes, the tracks added, removed or modified (matched
+        by Id), and whether their order changed.
+    """
     d = SetDiff()
     if a.tempo() != b.tempo():
         d.global_changes.append(f"tempo: {a.tempo()} -> {b.tempo()}")

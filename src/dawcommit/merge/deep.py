@@ -176,6 +176,7 @@ def _describe(n: Node | None) -> str:
 
 
 def _added(n: Node) -> str:
+    """What a side added, for people (``added clip``, ``added Reverb``, ...)."""
     return "added " + (_WORDS.get(n.tag) or human(["", _label(n)]) or n.tag)
 
 
@@ -195,6 +196,7 @@ class DeepMerger:
         self.memo: dict[int, str] = {}
 
     def fp(self, e: Node | None) -> str:
+        """An element's fingerprint (``<none>`` for None), remembered per element."""
         if e is None:
             return "<none>"
         k = id(e)
@@ -217,11 +219,31 @@ class DeepMerger:
         return "theirs" if choice == "theirs" else "ours"
 
     def _take_theirs(self, o: Node, t: Node) -> Node:
+        """Their element, brought into our set, with our whitespace after it."""
         n = self.import_node(t)
         n.tail = o.tail
         return n
 
     def _node(self, b: Node, o: Node, t: Node, path: list[str], key: list[str]) -> Node:
+        """Merges one element changed on both sides.
+
+        When only one side changed it, that side's is taken. Otherwise its
+        attributes, text and children are merged in turn; an atomic element
+        (ATOMIC) is decided whole.
+
+        Args:
+            b: The element in the base.
+            o: The element in ours.
+            t: The element in theirs.
+            path: Where it is, for people.
+            key: Where it is, for choices.
+
+        Returns:
+            The merged element.
+
+        Raises:
+            ValueConflict: The sides' tags differ, so it can't be merged here.
+        """
         fb, fo, ft = self.fp(b), self.fp(o), self.fp(t)
         if fo == ft or ft == fb:
             return o.clone()
@@ -243,6 +265,16 @@ class DeepMerger:
         return out
 
     def _attrs(self, b: Node, o: Node, t: Node, out: Node, path: list[str], key: list[str]) -> None:
+        """Merges an element's attributes into ``out`` (which starts as ours).
+
+        Args:
+            b: The element in the base.
+            o: The element in ours.
+            t: The element in theirs.
+            out: The merged element; changed in place.
+            path: Where it is, for people.
+            key: Where it is, for choices.
+        """
         names = list(dict.fromkeys([a[0] for a in o.attrs] + [a[0] for a in t.attrs]))
         for k in names:
             if k in NOISE_ATTRS or (k == "Id" and not keeps_id(o.tag)):
@@ -261,20 +293,39 @@ class DeepMerger:
                 out.set(k, vt)
 
     def _children(self, b: Node, o: Node, t: Node, path: list[str], key: list[str]) -> list[Node]:
+        """Merges an element's children, matched by tag and id.
+
+        Children only one side added, changed or removed follow that side; a child
+        both added or changed, or one changed and the other removed, is decided.
+
+        Args:
+            b: The element in the base.
+            o: The element in ours.
+            t: The element in theirs.
+            path: Where it is, for people.
+            key: Where it is, for choices.
+
+        Returns:
+            The merged children.
+
+        Raises:
+            ValueConflict: Ids repeat, so children can't be matched safely.
+        """
         kb, ko, kt = _keys(b.children), _keys(o.children), _keys(t.children)
         if len(set(kb)) != len(kb) or len(set(ko)) != len(ko) or len(set(kt)) != len(kt):
             raise ValueConflict(path)  # ids repeat: no safe way to match
         mb, mo, mt = dict(zip(kb, b.children, strict=True)), dict(zip(ko, o.children, strict=True)), dict(zip(kt, t.children, strict=True))
 
         merged: dict[Key, Node] = {}
+        # Every child of any side, matched by key (see _keys).
         for k in list(dict.fromkeys(ko + kt + kb)):
             cb, co, ct = mb.get(k), mo.get(k), mt.get(k)
             tag = k[0]
-            if tag in NOISE_ELEMENTS or tag in self.skip:
+            if tag in NOISE_ELEMENTS or tag in self.skip:  # view state, or merged elsewhere: ours' as it is
                 if co is not None:
                     merged[k] = co.clone()
                 continue
-            ck = key + [_step(k)]
+            ck = key + [_step(k)]  # the key a choice for this child is given by
             if co is not None and ct is not None:
                 if cb is None:  # both added the same key
                     if self.fp(co) == self.fp(ct) or \

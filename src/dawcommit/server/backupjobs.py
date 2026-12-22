@@ -17,11 +17,24 @@ from ..project.repo import is_set
 
 
 class Stopped(Exception):
+    """Raised inside a backup copy when it's been asked to stop."""
     pass
 
 
 @dataclass
 class BackupJob:
+    """One project's ``Save and collect all`` backup, copied in the background.
+
+    Attributes:
+        project: The project folder.
+        ref: The version or branch backed up.
+        state: ``copying``, ``done``, ``failed`` or ``stopped``.
+        folder: The project folder being written.
+        done: Bytes copied so far.
+        total: Bytes to copy.
+        samples: How many samples it copies.
+        result: When done, what ``dcm backup --collect --json`` gives.
+    """
     project: str
     ref: str
     state: str = "copying"  # copying, done, failed, stopped
@@ -35,6 +48,7 @@ class BackupJob:
     stop: threading.Event = field(default_factory=threading.Event)
 
     def public(self) -> dict:
+        """The job's state as the page reads it (GET /api/backup/job)."""
         return {"ref": self.ref, "state": self.state, "folder": self.folder, "done": self.done, "total": self.total,
                 "samples": self.samples, "message": self.message, "result": self.result}
 
@@ -49,6 +63,18 @@ class BackupJobs:
         self.lock = threading.Lock()
 
     def start(self, project: str, ref: str) -> BackupJob:
+        """Starts copying a backup in a thread.
+
+        Args:
+            project: The project folder.
+            ref: The version or branch to back up.
+
+        Returns:
+            The job (state ``copying``).
+
+        Raises:
+            RuntimeError: A backup of this project is already being copied.
+        """
         with self.lock:
             j = self.jobs.get(project)
             if j and j.state == "copying":
@@ -59,14 +85,24 @@ class BackupJobs:
         return job
 
     def get(self, project: str) -> BackupJob | None:
+        """The project's latest backup job, or None."""
         return self.jobs.get(project)
 
     def seen(self, project: str) -> None:
+        """Marks a finished job's outcome as shown on the page."""
         j = self.jobs.get(project)
         if j and j.state != "copying":
             j.seen = True
 
     def stop(self, project: str) -> bool:
+        """Asks a copy in progress to stop (it then removes what it made).
+
+        Args:
+            project: The project folder.
+
+        Returns:
+            False when no copy of this project is running.
+        """
         j = self.jobs.get(project)
         if not j or j.state != "copying":
             return False
@@ -74,6 +110,13 @@ class BackupJobs:
         return True
 
     def _run(self, job: BackupJob) -> None:
+        """Copies a backup: works out its size and folder, copies, and records the outcome.
+
+        A copy stopped or failed half-way removes the folder it made.
+
+        Args:
+            job: The job; its progress and outcome are set as it goes.
+        """
         made = False
         try:
             r = self.open_repo(job.project)

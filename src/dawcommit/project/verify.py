@@ -11,13 +11,25 @@ from ..store.store import hash_file
 
 
 def verify(r) -> dict:
+    """Checks the history kept on this computer (``dcm verify``).
+
+    Looks for missing or unreadable versions and folder lists, stored files
+    whose content no longer matches their hash, files neither stored nor in the
+    project, and branches whose latest version is missing.
+
+    Args:
+        r: The repository.
+
+    Returns:
+        The counts checked, the problems found, and a summary for people.
+    """
     problems: list[dict] = []
 
     def problem(kind: str, id: str = "", path: str = "", detail: str = "") -> None:
         problems.append({"kind": kind, "id": id, "path": path, "detail": detail, "fixed": False, "how": ""})
 
     versions = r.stored_versions()
-    for id in (r.head(), r.config.tip):
+    for id in (r.head(), r.config.tip):  # the version the project is on, and the latest when it's on an older one
         if id and not r.has_snapshot(id):
             problem("version", id, "", "the version the project is on is missing")
     # This branch's history, as `log` lists it (a damaged version stops it
@@ -31,6 +43,7 @@ def verify(r) -> dict:
                 pass
     trees: set[str] = set()
     needed: dict[str, str] = {}  # object hash -> a path that uses it
+    # Every version's folder lists (trees) are read, and every file it names is noted.
     for id in versions:
         try:
             m = r.read_record(id)
@@ -49,6 +62,7 @@ def verify(r) -> dict:
             needed.setdefault(x.hash, x.path)
     stored = r.store.list()
     local_bytes = 0
+    # Each stored file is hashed again: a changed hash means damaged storage.
     for h in stored:
         got, n = hash_file(r.store.path(h))
         local_bytes += n
@@ -58,7 +72,7 @@ def verify(r) -> dict:
     for h, path in needed.items():
         if h in stored:
             continue
-        if r.local_copy(h):
+        if r.local_copy(h):  # not stored, but the project folder has it (it can be stored again)
             folder_only += 1
         else:
             problem("missing_file", h, path, "neither stored nor in the project folder")

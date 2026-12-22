@@ -33,6 +33,11 @@ _WIP = re.compile(r"(?i)\b(wip|draft|not for merge|do not merge)\b")
 
 
 class NoBranch(R3VError):
+    """There's no branch by that name.
+
+    Attributes:
+        suggestion: The branch probably meant ("" when none is close).
+    """
     def __init__(self, name: str, suggestion: str = "") -> None:
         self.suggestion = suggestion
         msg = f'no branch "{name}"'
@@ -42,6 +47,18 @@ class NoBranch(R3VError):
 
 
 def check_branch_name(name: str) -> str:
+    """A branch name, trimmed, when it can name a file on every system.
+
+    Args:
+        name: The name asked for.
+
+    Returns:
+        The name without surrounding spaces.
+
+    Raises:
+        R3VError: It's empty, too long (over 100), ends in a dot or space, or has
+            a character Windows or a Mac can't take in a file name.
+    """
     name = name.strip()
     if not name or name in (".", "..") or _BAD_NAME.search(name) or name.endswith((".", " ")) or len(name) > 100:
         raise R3VError(f'"{name}" can\'t be a branch name here (no / \\ : * ? " < > |, not ending in a dot)')
@@ -49,13 +66,16 @@ def check_branch_name(name: str) -> str:
 
 
 def looks_wip(message: str) -> bool:
+    """Whether a version's title says it's work in progress (``wip``, ``draft``, ...)."""
     return bool(_WIP.search(mf.title(message)))
 
 
 class BranchMixin:
     # --- branches ---
 
+    """The Repo's branches: their heads, starting, switching, archiving and deleting them."""
     def _branch_path(self: Repo, name: str) -> str:
+        """The file that holds a branch's head."""
         return os.path.join(self.dir, BRANCHES_DIR, name)
 
     def branch_heads(self: Repo) -> dict[str, str]:
@@ -80,9 +100,21 @@ class BranchMixin:
         return heads
 
     def set_branch_head(self: Repo, name: str, id: str) -> None:
+        """Points a branch at a version (made when it doesn't exist)."""
         write_atomic(self._branch_path(name), (id + "\n").encode())
 
     def resolve_branch(self: Repo, name: str) -> str:
+        """A branch's name as it's kept, case aside.
+
+        Args:
+            name: The name asked for.
+
+        Returns:
+            The branch's name.
+
+        Raises:
+            NoBranch: There's none by that name (with the closest as a suggestion).
+        """
         heads = self.branch_heads()
         if name in heads:
             return name
@@ -142,6 +174,15 @@ class BranchMixin:
         return {"from": frm, "to": target, "relinked": notes, "park": park}
 
     def archive_branch(self: Repo, name: str) -> None:
+        """Archives a branch: it leaves the list, its versions stay.
+
+        Args:
+            name: The branch.
+
+        Raises:
+            NoBranch: There's no such branch.
+            R3VError: It's main, or the branch the project is on.
+        """
         name = self.resolve_branch(name)
         if name == "main":
             raise R3VError("main can't be archived")
@@ -154,6 +195,7 @@ class BranchMixin:
         os.remove(self._branch_path(name))
 
     def archived_branches(self: Repo) -> list[dict]:
+        """The archived branches, by name: their head, who archived them and when."""
         d = os.path.join(self.dir, ARCHIVED_DIR)
         out = []
         for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
@@ -167,6 +209,15 @@ class BranchMixin:
         return out
 
     def unarchive_branch(self: Repo, name: str) -> None:
+        """Puts an archived branch back on the list.
+
+        Args:
+            name: The archived branch.
+
+        Raises:
+            R3VError: There's no archived branch by that name, or a branch by that
+                name exists again.
+        """
         p = os.path.join(self.dir, ARCHIVED_DIR, name)
         try:
             with open(p, "rb") as f:
@@ -205,6 +256,7 @@ def closest_name(name: str, names: list[str]) -> str:
 
 
 def _edit_distance(a: str, b: str) -> int:
+    """The Levenshtein distance between two strings."""
     prev = list(range(len(b) + 1))
     for i, ca in enumerate(a, 1):
         cur = [i]

@@ -56,11 +56,27 @@ READING = {"status", "log", "diff", "verify", "version", "branch-list", "show", 
 
 
 class Parser(argparse.ArgumentParser):
+    """An ArgumentParser whose usage errors are CLIErrors, so ``--json`` reports them too."""
     def error(self, message):  # a usage error, as a CLIError (with --json too)
+        """Reports a usage error.
+
+        Args:
+            message: What's wrong with the command line.
+
+        Raises:
+            CLIError: Always, with the usage code.
+        """
         raise o.usage(f"usage: {message}")
 
 
 def build_parser() -> Parser:
+    """The ``dcm`` command line: every command and its options.
+
+    ``--wait`` and ``-C`` are taken before or after a command's name.
+
+    Returns:
+        The parser.
+    """
     # Options every command takes, before or after its name (--json is taken
     # out of the arguments first, as R3V does).
     common = Parser(add_help=False)
@@ -147,12 +163,29 @@ def build_parser() -> Parser:
 
 
 def _merge_flags(s) -> None:
+    """Adds ``--strategy`` and ``--resolve`` to a command that merges (merge, undo, parked).
+
+    Args:
+        s: The command's parser.
+    """
     s.add_argument("--strategy", default="fail", choices=["fail", "ours", "theirs", "both"],
                    help="when both sides changed the same track or file")
     s.add_argument("--resolve", action="append", default=[], metavar="KEY=CHOICE", help="decide one conflict")
 
 
 def main(argv: list[str] | None = None, stdout=None, stderr=None) -> int:
+    """Runs ``dcm`` with a command line: the entry point of the CLI and the server.
+
+    Args:
+        argv: The arguments (default: ``sys.argv[1:]``). ``--json`` anywhere
+            makes the output one JSON object.
+        stdout: Where results go (default: sys.stdout).
+        stderr: Where errors go (default: sys.stderr).
+
+    Returns:
+        The exit status: 0, the error's status on an error (2 for a usage
+        error), 130 when interrupted.
+    """
     argv = list(sys.argv[1:] if argv is None else argv)
     json_mode = "--json" in argv or "-json" in argv
     argv = [a for a in argv if a not in ("--json", "-json")]
@@ -186,6 +219,15 @@ def main(argv: list[str] | None = None, stdout=None, stderr=None) -> int:
 
 
 def cmd_init(args, out: o.Out) -> int:
+    """``dcm init``: starts tracking the project folder and adds it to the app's list.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     r = Repo.init(args.folder, args.author)
     try:  # the app lists it from now on
         from ..server import registry
@@ -201,6 +243,18 @@ def cmd_init(args, out: o.Out) -> int:
 
 
 def cmd_commit(args, out: o.Out) -> int:
+    """``dcm commit``: saves the changes (or only the paths named) as a new version.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+
+    Raises:
+        CLIError: No message was given, or a path named has no changes.
+    """
     message = mf.message(*args.message)
     if not message:
         raise o.usage("usage: a message is required: dcm commit -m \"what changed\"")
@@ -232,6 +286,19 @@ def cmd_commit(args, out: o.Out) -> int:
 
 
 def cmd_keep(args, out: o.Out) -> int:
+    """``dcm keep``: on an older version, saves it as the new latest version.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+
+    Raises:
+        CLIError: No message was given.
+        R3VError: The project is already on its latest version.
+    """
     message = mf.message(*args.message)
     if not message:
         raise o.usage("usage: a message is required: dcm keep -m \"back to the old mix\"")
@@ -252,11 +319,31 @@ def cmd_keep(args, out: o.Out) -> int:
 
 
 def cmd_export(args, out: o.Out) -> int:
+    """``dcm export``: the same as ``dcm backup --collect``.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     args.collect = True  # (R3V's export: a project of its own, with its samples)
     return cmd_backup(args, out, "export")
 
 
 def cmd_backup(args, out: o.Out, name: str = "backup") -> int:
+    """``dcm backup``: saves a version's sets as ``.als`` files in vc-backups, or with
+    ``--collect`` as a project of its own with every sample copied in.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+        name: The command's name in the result (``backup`` or ``export``).
+
+    Returns:
+        The exit status (0).
+    """
     with Session(args, out, False, name) as r:
         id, _ = r.resolve_version_or_branch(args.ref)
         if args.collect:
@@ -274,12 +361,30 @@ def cmd_backup(args, out: o.Out, name: str = "backup") -> int:
 
 
 def cmd_version(args, out: o.Out) -> int:
+    """``dcm version``: this program's version, R3V format and platform.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     out.result("version", {"version": VERSION, "format": mf.FORMAT, "platform": sys.platform},
                lambda: out.text(f"dcm {VERSION} (R3V format {mf.FORMAT}, {sys.platform})"))
     return 0
 
 
 def cmd_serve(args, out: o.Out) -> int:
+    """``dcm serve``: runs the app's server until stopped.
+
+    Args:
+        args: The parsed command line.
+        out: Where the result goes (text, or one JSON object with --json).
+
+    Returns:
+        The exit status (0).
+    """
     from ..server.app import serve
 
     serve(args.port, open_browser=args.open, idle_exit=args.idle_exit)
