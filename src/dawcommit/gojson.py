@@ -49,6 +49,7 @@ def _encode(v, indent: str, level: int, out: list[str]) -> None:
     """
     if v is None:
         out.append("null")
+    # True and False before int: Python's bools are ints too.
     elif v is True:
         out.append("true")
     elif v is False:
@@ -61,7 +62,7 @@ def _encode(v, indent: str, level: int, out: list[str]) -> None:
         out.append(quote(v))
     elif isinstance(v, (list, tuple)):
         if not v:
-            out.append("[]")
+            out.append("[]")  # Go writes an empty list on one line
             return
         inner = "\n" + indent * (level + 1)
         out.append("[")
@@ -76,7 +77,7 @@ def _encode(v, indent: str, level: int, out: list[str]) -> None:
         inner = "\n" + indent * (level + 1)
         out.append("{")
         for i, (k, item) in enumerate(v.items()):
-            out.append(("," if i else "") + inner + quote(k) + ": ")
+            out.append(("," if i else "") + inner + quote(k) + ": ")  # keys in the dict's order: the caller gives Go's field order
             _encode(item, indent, level + 1, out)
         out.append("\n" + indent * level + "}")
     else:

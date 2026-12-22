@@ -210,7 +210,7 @@ class Profile:
                 pattern or version, or names a preset this port lacks.
         """
         try:
-            f = yaml.safe_load(data.decode("utf-8")) if data.strip() else {}
+            f = yaml.safe_load(data.decode("utf-8")) if data.strip() else {}  # an empty file: all defaults
         except (yaml.YAMLError, UnicodeDecodeError) as e:
             raise ProfileError(f"{FILE_NAME}: {_plain_yaml_error(e)}") from None
         if f is None:
@@ -230,7 +230,7 @@ class Profile:
             if not isinstance(r, dict) or set(r) - {"ignore", "track"}:
                 raise ProfileError(f"{FILE_NAME}: rule {i}: write either ignore: or track: (one per rule)")
             rule = Rule(ignore=str(r.get("ignore") or ""), track=str(r.get("track") or ""))
-            if bool(rule.ignore) == bool(rule.track):
+            if bool(rule.ignore) == bool(rule.track):  # exactly one of the two
                 raise ProfileError(f"{FILE_NAME}: rule {i}: write either ignore: or track: (one per rule)")
             try:
                 check_pattern(rule.pattern())
@@ -244,6 +244,7 @@ class Profile:
         presets = f.get("presets") or {}
         if not isinstance(presets, dict):
             raise ProfileError(f"{FILE_NAME}: presets: a folder and a preset per line")
+        # No presets: field: the presets are detected from the folders, as with no file.
         if not presets:
             p._applied = cls.detect(root)._applied
         else:
@@ -252,7 +253,7 @@ class Profile:
             folder = _clean_folder(str(folder))
             named[folder.lower()] = True
             name = str(name)
-            if name == "none":
+            if name == "none":  # "none": no preset for this folder
                 p._applied.append(_Applied(Applied(folder, "none"), None))
                 continue
             if name not in BUILTIN:
@@ -648,21 +649,23 @@ def _translate(p: str) -> str:
     while i < len(p):
         c = p[i]
         if c == "*":
-            out.append("[^/]*")
+            out.append("[^/]*")  # * and ? never cross a folder: they stop at /
         elif c == "?":
             out.append("[^/]")
-        elif c == "\\":
+        elif c == "\\":  # \x: x itself
             i += 1
             if i >= len(p):
                 raise ValueError("bad pattern")
             out.append(re.escape(p[i]))
-        elif c == "[":
+        elif c == "[":  # a class: [abc], [a-z], or [^...] for any other character
             i += 1
             neg = i < len(p) and p[i] == "^"
             if neg:
                 i += 1
             parts = []
             first = True
+            # The class's characters and ranges, up to the closing ] (an empty class,
+            # or a bare - or ] inside one, is an error, as in Go).
             while True:
                 if i >= len(p):
                     raise ValueError("bad pattern")

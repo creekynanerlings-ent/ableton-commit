@@ -30,7 +30,7 @@ def atoi(s: str) -> tuple[int, bool]:
     if not _INT.fullmatch(s):
         return 0, False
     v = int(s)
-    if not -(1 << 63) <= v < 1 << 63:
+    if not -(1 << 63) <= v < 1 << 63:  # an int64, as Go's int is on 64-bit systems
         return 0, False
     return v, True
 
@@ -80,4 +80,4 @@ def json_float(f: float) -> str:
         return f"{m}e{sign}{digits}"
     if f == 0:
         return "-0" if math.copysign(1, f) < 0 else "0"
-    return _positional(repr(f))
+    return _positional(repr(f))  # repr has the shortest digits that read back the same, as Go

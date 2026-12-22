@@ -108,6 +108,7 @@ def cmd_diff(args, out: o.Out) -> int:
             changes, new = r.status(read_only=True), {}
         old = a.file_map()
 
+        # A file's content after the change: stored, or in the project folder.
         def content(path: str) -> bytes:
             if path in new:
                 return r.read_object(new[path].hash) if new[path].hash else (r.working_content(new[path]) or b"")
@@ -121,11 +122,11 @@ def cmd_diff(args, out: o.Out) -> int:
             if c.from_:
                 f["from"] = c.from_
             f["kind"] = r.rules().kind(c.path)
-            src = c.from_ or c.path
+            src = c.from_ or c.path  # a moved file is compared with where it was
             old_hash = old[src].hash if src in old else ""
             if is_set(c.path):
                 d = c.set_diff
-                if d is None and old_hash and c.status != "deleted":
+                if d is None and old_hash and c.status != "deleted":  # status gave no set diff (two versions): made here
                     if c.path in new:
                         d = r.stored_set_diff(old_hash, new[c.path].hash)
                     else:
@@ -137,7 +138,7 @@ def cmd_diff(args, out: o.Out) -> int:
                 after = b"" if c.status == "deleted" else content(c.path)
                 tb, ta = _as_text(before), _as_text(after)
                 if tb is not None and ta is not None:
-                    hs = text_hunks(text_split(tb), text_split(ta), 3)
+                    hs = text_hunks(text_split(tb), text_split(ta), 3)  # 3 lines of context around each change
                     f["added"] = sum(1 for h in hs for l in h.lines if l.kind == "add")
                     f["removed"] = sum(1 for h in hs for l in h.lines if l.kind == "del")
                     f["hunks"] = [h.to_json() for h in hs]
@@ -193,12 +194,12 @@ def cmd_log(args, out: o.Out) -> int:
         return _file_log(args, out)
     with Session(args, out, False, "log") as r:
         heads = r.branch_heads()
-        at: dict[str, list[str]] = {}
+        at: dict[str, list[str]] = {}  # version id -> the branches whose latest it is
         for name, h in heads.items():
             if h:
                 at.setdefault(h, []).append(name)
         if args.all:
-            versions = r.log_from(list(heads.values()) + [r.head()])
+            versions = r.log_from(list(heads.values()) + [r.head()])  # every branch, and the older version the project may be on
         elif args.branch:
             name = r.resolve_branch(args.branch)
             versions = r.first_parent(heads[name]) if args.first_parent else r.log_from([heads[name]])
@@ -215,7 +216,7 @@ def cmd_log(args, out: o.Out) -> int:
                 v["branches"] = sorted(at[m.id])
             ps = m.parents or []
             if args.first_parent and len(ps) > 1:
-                v["merged_count"] = len(r.incoming(ps[0], ps[1]))
+                v["merged_count"] = len(r.incoming(ps[0], ps[1]))  # a merge, listed alone: how many versions it brought in
             vs.append(v)
 
         def text():

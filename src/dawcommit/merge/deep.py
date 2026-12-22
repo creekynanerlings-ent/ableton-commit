@@ -317,14 +317,15 @@ class DeepMerger:
         mb, mo, mt = dict(zip(kb, b.children, strict=True)), dict(zip(ko, o.children, strict=True)), dict(zip(kt, t.children, strict=True))
 
         merged: dict[Key, Node] = {}
+        # Every child of any side, matched by key (see _keys).
         for k in list(dict.fromkeys(ko + kt + kb)):
             cb, co, ct = mb.get(k), mo.get(k), mt.get(k)
             tag = k[0]
-            if tag in NOISE_ELEMENTS or tag in self.skip:
+            if tag in NOISE_ELEMENTS or tag in self.skip:  # view state, or merged elsewhere: ours' as it is
                 if co is not None:
                     merged[k] = co.clone()
                 continue
-            ck = key + [_step(k)]
+            ck = key + [_step(k)]  # the key a choice for this child is given by
             if co is not None and ct is not None:
                 if cb is None:  # both added the same key
                     if self.fp(co) == self.fp(ct) or \

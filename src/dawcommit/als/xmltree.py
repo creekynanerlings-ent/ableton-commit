@@ -248,7 +248,7 @@ def _entity(m: re.Match) -> str:
     e = m.group(1)
     if e[0] == "#":
         try:
-            return chr(int(e[2:], 16) if e[1] in "xX" else int(e[1:]))
+            return chr(int(e[2:], 16) if e[1] in "xX" else int(e[1:]))  # &#x3c; (hex) or &#60; (decimal)
         except (ValueError, OverflowError):
             raise XMLError(f"xmltree: invalid character entity &{e};") from None
     if e in _ENTITIES:
@@ -271,22 +271,25 @@ def _text(raw: str) -> str:
 def parse(data: bytes | str) -> Node:
     """Reads an XML document and returns its root element."""
     s = data.decode("utf-8") if isinstance(data, (bytes, bytearray, memoryview)) else data
-    if s.startswith("\ufeff"):
+    if s.startswith("\ufeff"):  # a byte order mark
         s = s[1:]
-    stack: list[Node] = []
+    stack: list[Node] = []  # the elements open at this point, innermost last
     root: Node | None = None
     pos = 0
+    # The document is read as one token after another (a tag, text, a comment, ...):
+    # a gap between tokens is text no token matches, so a syntax error.
     for m in _TOKEN.finditer(s):
         if m.start() != pos:
             raise XMLError(f"xmltree: syntax error at offset {pos}")
         pos = m.end()
         kind = m.lastgroup
+        # a start tag: lastgroup is the last of its groups that matched
         if kind == "start" or kind == "attrs" or kind == "close":
             n = Node(m.group("start"))
             attrs = m.group("attrs")
             if attrs:
                 for a in _ATTR.finditer(attrs):
-                    v = a.group(2) if a.group(2) is not None else a.group(3)
+                    v = a.group(2) if a.group(2) is not None else a.group(3)  # double- or single-quoted
                     n.attrs.append([a.group(1), _text(v)])
             if not stack:
                 if root is not None:
@@ -294,7 +297,7 @@ def parse(data: bytes | str) -> Node:
                 root = n
             else:
                 stack[-1].children.append(n)
-            if not m.group("close"):
+            if not m.group("close"):  # <tag/> closes itself
                 stack.append(n)
         elif kind == "end":
             if not stack:
@@ -307,6 +310,7 @@ def parse(data: bytes | str) -> Node:
                 continue  # whitespace outside the root element
             t = _text(m.group("text")) if kind == "text" else m.group("cdata").replace("\r\n", "\n").replace("\r", "\n")
             t = t.replace("\r\n", "\n")
+            # Text before an element's first child is its text; after a child, that child's tail.
             p = stack[-1]
             if not p.children:
                 p.text += t
@@ -353,7 +357,7 @@ def _write(out: list[str], root: Node) -> None:
         root: The element.
     """
     # Iterative: Live sets nest deep enough to matter for recursion.
-    stack: list[tuple[Node, bool]] = [(root, False)]
+    stack: list[tuple[Node, bool]] = [(root, False)]  # (element, True) once its children are written: its end tag is next
     while stack:
         n, closing = stack.pop()
         if closing:
@@ -362,10 +366,10 @@ def _write(out: list[str], root: Node) -> None:
         out.append("<" + n.tag)
         for name, value in n.attrs:
             out.append(" " + name + "=" + _attr_value(value))
-        if not n.children and n.text == "":
+        if not n.children and n.text == "":  # empty: <Tag ... />, as Live writes it
             out.append(" />" + n.tail.translate(_TEXT_ESC))
             continue
         out.append(">" + n.text.translate(_TEXT_ESC))
         stack.append((n, True))
-        for c in reversed(n.children):
+        for c in reversed(n.children):  # reversed, so the first child is popped first
             stack.append((c, False))

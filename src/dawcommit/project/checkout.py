@@ -92,8 +92,11 @@ class CheckoutMixin:
         # Files the version's rules leave out stay on disk.
         target = self.profile_of(m)
         want = m.file_map()
+        # contents to write, fetched first (before anything changes)
         need = [f.hash for f in m.files or [] if have.get(f.path) != f.hash]
         self.ensure_hashes(need)
+        # From here until the file is removed, a stop half-way is noticed and put
+        # right next time (see recover_switch).
         with open(os.path.join(self.dir, SWITCHING_FILE), "w") as fh:
             fh.write(switching + "\n")
         # Content whose only copy here is a file about to be overwritten is
@@ -117,6 +120,7 @@ class CheckoutMixin:
                 continue
             h = have[p]
             dst = moved_to.get(h, "")
+            # moved, when it isn't stored (else it's written there from storage)
             if dst and not self.store.has(h) and self.move_file(p, dst):
                 del moved_to[h]
                 have[dst] = h
@@ -133,7 +137,7 @@ class CheckoutMixin:
             if have.get(f.path) == f.hash:
                 continue
             try:
-                self.export_object(f.hash, self.abs(f.path))
+                self.export_object(f.hash, self.abs(f.path))  # write what's new or changed
             except OSError as e:
                 raise R3VError(f"{f.path}: {e}") from None
             ix.record(self.abs(f.path), f.path, f.hash, f.size)

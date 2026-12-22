@@ -96,8 +96,11 @@ def encode(path: str, hash: str, tmp_dir: str) -> Encoded:
     as_is = Encoded(path=path, size=size, sha256=hash)
     with open(path, "rb") as f:
         head = f.read(len(MAGIC))
+    # A file that happens to start with MAGIC can't be stored as it is: reading it
+    # back, its first bytes would be taken for a header.
     starts_with_magic = head == MAGIC
     ext = os.path.splitext(path)[1].lower()
+    # small, already compressed (audio, archives), or its first MiB doesn't shrink
     if not starts_with_magic and (size < 512 or ext in INCOMPRESSIBLE or not _worth_trying(path)):
         return as_is
     enc = _write(path, tmp_dir, MODE_ZSTD)
@@ -198,18 +201,19 @@ def new_reader(r: BinaryIO) -> BinaryIO:
 def open_blob(r: BinaryIO) -> tuple[BinaryIO, bool]:
     """Reads a blob from storage: the file's own contents, or (is_list) the
     text of a chunk list."""
+    # peek: the header is looked at without reading past it
     br = r if hasattr(r, "peek") else io.BufferedReader(cast(Any, r), 64 << 10)  # (r: any binary stream)
     head = br.peek(len(MAGIC) + 1)[: len(MAGIC) + 1]
-    if len(head) < len(MAGIC) + 1 or head[: len(MAGIC)] != MAGIC:
+    if len(head) < len(MAGIC) + 1 or head[: len(MAGIC)] != MAGIC:  # no header: the file as it is
         return br, False
     mode = head[len(MAGIC)]
-    br.read(len(MAGIC) + 1)
+    br.read(len(MAGIC) + 1)  # skip the header
     if mode == MODE_STORED:
         return br, False
     if mode in (MODE_ZSTD, MODE_CHUNKS):
         dec = zstandard.ZstdDecompressor().stream_reader(br, read_across_frames=True)
         return io.BufferedReader(dec), mode == MODE_CHUNKS
-    raise NewerFormatError(f"blob: unknown mode {chr(mode)!r}")
+    raise NewerFormatError(f"blob: unknown mode {chr(mode)!r}")  # a mode a newer R3V added
 
 
 def is_chunk_list(head: bytes) -> bool:

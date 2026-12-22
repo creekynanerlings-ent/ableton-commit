@@ -45,6 +45,7 @@ class Entry:
 def _uvarint(n: int) -> bytes:
     """An unsigned integer as Go's ``binary.PutUvarint`` writes it."""
     out = bytearray()
+    # 7 bits a byte, lowest first; the high bit says another byte follows.
     while n >= 0x80:
         out.append((n & 0x7F) | 0x80)
         n >>= 7
@@ -55,6 +56,7 @@ def _uvarint(n: int) -> bytes:
 def _varint(n: int) -> bytes:
     """A signed integer as Go's ``binary.PutVarint`` writes it (zig-zag)."""
     # Go's zig-zag encoding.
+    # 0, -1, 1, -2, ... become 0, 1, 2, 3, ...: small values of either sign stay short
     return _uvarint((n << 1) ^ (n >> 63) if n < 0 else n << 1)
 
 
@@ -73,7 +75,7 @@ def _read_uvarint(b: bytes, i: int) -> tuple[int, int]:
     """
     x = shift = 0
     while True:
-        if i >= len(b) or shift > 63:
+        if i >= len(b) or shift > 63:  # past the data, or more than 64 bits
             raise ValueError("damaged index")
         c = b[i]
         i += 1
@@ -97,7 +99,7 @@ def _read_varint(b: bytes, i: int) -> tuple[int, int]:
         ValueError: The data ends in the middle, or the value is too big.
     """
     ux, i = _read_uvarint(b, i)
-    x = ux >> 1
+    x = ux >> 1  # undoes the zig-zag: an odd value is negative
     if ux & 1:
         x = ~x
     return x, i
@@ -121,6 +123,8 @@ def encode(entries: dict[str, Entry]) -> bytes:
         if len(raw) != 32:
             continue
         p = rel.encode("utf-8", "surrogateescape")
+        # One entry: the path's length and bytes, size, mtime and object size, then
+        # the 32 bytes of the hash.
         out += _uvarint(len(p)) + p + _varint(e.size) + _varint(e.mtime) + _varint(e.obj_size) + raw
     return bytes(out)
 

@@ -399,6 +399,7 @@ class _Merger:
         tracks_elem = self.merged.tracks_elem()
         merged_by_id: dict[str, Node] = {}
         t: Track | None  # (a track of one side; below, of each side in turn)
+        # The merged set starts as a copy of ours: note which side's track each element is.
         for t in self.merged.tracks():
             merged_by_id[t.id] = t.elem
             self.set_ident(t.elem, self.ident_for(t.id))
@@ -417,6 +418,8 @@ class _Merger:
         placed = {tid: e for tid, e in merged_by_id.items() if "theirs" in self.idents[e]}
         theirs_order = [t.id for t in self.theirs.tracks()]
 
+        # A track only theirs has goes right after the nearest track before it in theirs'
+        # order that's already placed (at the top when there's none).
         def insert_after_theirs_neighbour(tid: str, e: Node) -> None:
             kids = tracks_elem.children
             idx = 0
@@ -434,11 +437,14 @@ class _Merger:
             tracks_elem.insert(idx, e)
             placed[tid] = e
 
+        # A copy of theirs' track for the merged set, its group and routing ids
+        # changed to the new ids its renumbered tracks get.
         def import_theirs(tid: str) -> Node:
             e = self.import_node(self.by_id["theirs"][tid].elem)
             g = e.child("TrackGroupId")
             if g is not None and g.attr("Value") in self.theirs_renumber:
                 g.set("Value", self.theirs_renumber[g.attr("Value")])
+            # routing targets name a track by its id ("...Track.<id>...")
             for target in e.iter("Target"):
                 v = target.attr("Value")
                 m = ROUTING_TRACK_RE.search(v)
@@ -446,6 +452,8 @@ class _Merger:
                     target.set("Value", v[: m.start(1)] + self.theirs_renumber[m.group(1)] + v[m.end(1) :])
             return e
 
+        # Adds theirs' track: under a new id with a name suffix when it's a conflict
+        # copy (rename), next to ours' copy (after) or where theirs has it.
         def add_theirs(tid: str, rename: str, after: Node | None) -> None:
             e = import_theirs(tid)
             if rename:
@@ -484,19 +492,24 @@ class _Merger:
             tracks_elem.remove(e)
             self.pop_ident(e)
 
+        # Every track on any side, in the order ours, theirs, base (each once).
         all_ids = list(dict.fromkeys(t.id for side in ("ours", "theirs", "base") for t in self.sides[side].tracks()))
 
         for tid in all_ids:
             b, o, t = self.track("base", tid), self.track("ours", tid), self.track("theirs", tid)
+            # ours, theirs or conflict (a missing track has its own fingerprint)
             decision = three_way(self.track_fp(b), self.track_fp(o), self.track_fp(t))
             any_ = t or o or b
             assert any_ is not None  # (tid is a track of one of the sides)
             label = f'{any_.kind} "{any_.name}"'
 
+            # Ours wins (theirs left it as it was, or both did the same): the copy of ours
+            # already has it.
             if decision == "ours":
                 if o is not None and b is not None and self.track_fp(o) != self.track_fp(b):
                     self.log(f"{label}: kept ours")
                 continue
+            # Only theirs changed it: delete, add or replace it as theirs did.
             if decision == "theirs":
                 if t is None:
                     remove(tid)
@@ -528,9 +541,12 @@ class _Merger:
                                 {k[len(prefix):]: v for k, v in self.resolutions.items() if k.startswith(prefix)},
                                 self.strategy if self.strategy in ("ours", "theirs") else "")
                 try:
-                    n = None if whole else dm.merge(b.elem, o.elem, t.elem)
+                    n = None if whole else dm.merge(b.elem, o.elem, t.elem)  # a whole-track choice skips the deep merge
                 except ValueConflict as vc:
+                    # name the part when it's below the track itself
                     what = f"both changed {vc}" if str(vc) and vc.path[1:] else what
+                # The deep merge worked: its result replaces ours' copy, and each
+                # setting both changed is reported as a conflict, with how it went.
                 if n is not None:
                     old = merged_by_id[tid]
                     _replace_at(tracks_elem, old, n)
@@ -545,6 +561,8 @@ class _Merger:
                             {"ours": "kept ours", "theirs": "took theirs"}.get(c.choice, "unresolved (kept ours)"),
                             not c.choice, c.setting, c.ours, c.theirs))
                     continue
+            # No deep merge (one side deleted it, or the sides can't be matched inside):
+            # a conflict on the whole track.
             if o is None:
                 what = "deleted in ours, modified in theirs"
             elif t is None:
@@ -559,6 +577,8 @@ class _Merger:
                 else:
                     replace_with_theirs(tid)
                 self.conflict(key, label, what, "theirs")
+            # both: theirs added beside ours as a copy; restored when ours deleted it;
+            # nothing to add when theirs deleted it.
             elif choice == "both":
                 if o is not None and t is not None:
                     add_theirs(tid, " [theirs]", merged_by_id[tid])
@@ -626,6 +646,8 @@ class _Merger:
         tracks_elem = self.merged.tracks_elem()
         current = list(tracks_elem.children)
         orders = {name: [t.id for t in s.tracks()] for name, s in self.sides.items()}
+        # Only tracks every side has count for the order: adding or removing a track
+        # isn't a reorder.
         in_all = {tid for tid in orders["base"] if tid in orders["ours"] and tid in orders["theirs"]}
 
         def filt(o: list[str]) -> str:
@@ -639,6 +661,7 @@ class _Merger:
         if decision == "theirs" and ot != oo:
             self.log("track order: took theirs")
             rank = {tid: i for i, tid in enumerate(orders["theirs"])}
+            # Tracks theirs has, in theirs' order (ours-only ones are slotted in next).
             ordered = [e for e in current if "theirs" in self.idents.get(e, {})]
             ordered.sort(key=lambda e: rank.get(self.idents[e]["theirs"], 0))  # stable
             # Ours-only tracks stay right after their previous neighbour in ours' layout.
@@ -668,6 +691,7 @@ class _Merger:
                 roots.append(e)
         final: list[Node] = []
 
+        # A track, then its group's members after it (nested groups too).
         def emit(e: Node) -> None:
             final.append(e)
             if e.tag == "GroupTrack":
@@ -688,6 +712,8 @@ class _Merger:
         returns = [t for t in self.merged.tracks() if t.kind == "ReturnTrack"]
         side_returns = {name: [t.id for t in s.tracks() if t.kind == "ReturnTrack"] for name, s in self.sides.items()}
 
+        # A track's send to a return on one side: sends are kept in the order of the
+        # return tracks, so the return's place among them finds it.
         def holder(side: str, tident: dict[str, str], rident: dict[str, str]) -> Node | None:
             if side not in tident or side not in rident:
                 return None
@@ -698,6 +724,8 @@ class _Merger:
             holders = self.by_id[side][tident[side]].elem.find_all("DeviceChain/Mixer/Sends/TrackSendHolder")
             return holders[idx] if idx < len(holders) else None
 
+        # Any send in any set, to make a new one from: a track one side added has
+        # no send on the other side to a return that side added.
         template = None
         for s in (self.merged, self.base, self.ours, self.theirs):
             hs = s.root.iter("TrackSendHolder")
@@ -722,9 +750,11 @@ class _Merger:
                     key = f"send:{t.id}:{r.id}"
                     decision = self.resolve(key)
                     self.conflict(key, f'send "{t.name}" -> "{r.name}"', "changed on both sides", decision)
-                chosen = ht if decision == "theirs" else ho
+                chosen = ht if decision == "theirs" else ho  # None: the chosen side has no such send
                 if chosen is None and decision == "ours" and ho is None:
                     chosen = ht  # track or return unknown to ours: theirs is the only source
+                # theirs' send is copied into the merged set; ours' is cloned; with neither,
+                # a new send at its lowest value (off)
                 if chosen is not None and chosen is ht:
                     h = self.import_node(chosen)
                 elif chosen is not None:
@@ -736,11 +766,14 @@ class _Merger:
                     send = h.need("Send")
                     send.need("Manual").set("Value", send.val("MidiControllerRange/Min", ""))
                 holders.append(h)
+            # sends are numbered by position
             for i, h in enumerate(holders):
                 h.set("Id", str(i))
             sends.children = holders
             retail(sends)
 
+        # SendsPre: one pre/post-fader flag per return, in the returns' order; each
+        # return's flag comes from the side it came from.
         sends_pre = self.merged.live_set().child("SendsPre")
         if sends_pre is None:
             return
@@ -772,6 +805,7 @@ class _Merger:
         renumbered; a track with clips in scenes that no longer exist is logged.
         """
         scenes = self.merged.scene_count()
+        # An empty clip slot and a group track's slot, from any set, to add slots from.
         empty = group_slot = None
         for s in (self.merged, self.ours, self.theirs, self.base):
             for cs in s.root.iter("ClipSlot"):
@@ -789,6 +823,7 @@ class _Merger:
         for t in self.merged.tracks():
             if t.kind == "GroupTrack":
                 slots = t.elem.child("Slots")
+                # a group track's slots: one per scene, nothing to keep
                 if group_slot is not None and slots is not None:
                     while len(slots.children) < scenes:
                         slots.append(group_slot.clone())
@@ -804,6 +839,7 @@ class _Merger:
                     continue
                 while len(slots.children) < scenes and empty is not None:
                     slots.append(empty.clone())
+                # extra slots are dropped only while empty: a clip is never thrown away
                 while len(slots.children) > scenes and _empty_slot(slots.children[-1]):
                     slots.children.pop()
                 if len(slots.children) != scenes:
@@ -820,6 +856,8 @@ class _Merger:
         """
         all_ = self.merged.pointee_elements()
         used: set[str] = set()
+        # Ids ours' elements use are kept; ids from theirs that clash are renumbered
+        # from past the highest id any side uses.
         next_id = max(self.ours.next_pointee_id() - 1, self.theirs.next_pointee_id() - 1)
         for e in all_:
             if e not in self.imported:
@@ -827,6 +865,8 @@ class _Merger:
             next_id = max(next_id, atoi(e.attr("Id"))[0])
         next_id += 1
 
+        # The unit (track, main track, ...) each element is in: references to a
+        # pointee are only rewritten inside its own unit.
         unit_of: dict[Node, Node] = {}
         for u in units(self.merged):
             for e in u.iter():
@@ -849,6 +889,7 @@ class _Merger:
                 old = n
             used.add(old)
         for u, mapping in remaps.items():
+            # a reference to an id ours' own element in this unit uses stays: it points at ours'
             kept = {e.attr("Id") for e in u.iter() if e.has("Id") and is_pointee_tag(e.tag) and e not in self.imported}
             for ref in u.iter("PointeeId"):
                 v = ref.attr("Value")

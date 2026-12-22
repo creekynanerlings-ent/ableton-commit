@@ -63,6 +63,7 @@ class Inventory:
 def inventory(r: Repo) -> Inventory:
     """Looks through the project folder."""
     inv = Inventory()
+    # Each sample is counted once, however many sets and clips use it.
     s_in: set[str] = set()
     s_ext: set[str] = set()
     s_pack: set[str] = set()
@@ -87,13 +88,13 @@ def inventory(r: Repo) -> Inventory:
         si.version, si.plugins = ls.version(), ls.plugin_refs()
         inv.sets.append(si)
         for ref in ls.sample_refs():
-            key = ref.path + "|" + ref.relative_path
-            if ref.pack:
+            key = ref.path + "|" + ref.relative_path  # a sample in the project: by both its paths
+            if ref.pack:  # from a Live pack: each computer has its own packs
                 inv.samples.pack_refs += 1
                 if ref.pack not in s_pack:
                     s_pack.add(ref.pack)
                     inv.samples.packs.append(ref.pack)
-            elif ref.relative_path_type == "3":
+            elif ref.relative_path_type == "3":  # relative to the project (Live's Collect All and Save)
                 if not os.path.exists(r.abs(ref.relative_path)):
                     if ref.relative_path not in s_missing:
                         s_missing.add(ref.relative_path)
@@ -101,7 +102,7 @@ def inventory(r: Repo) -> Inventory:
                 elif key not in s_in:
                     s_in.add(key)
                     inv.samples.in_project += 1
-            elif ref.path:
+            elif ref.path:  # an absolute path: in the project, kept with the versions, elsewhere, or gone
                 p = os.path.normpath(ref.path)
                 if _under(p, kept):  # relinked to the copy kept with the versions
                     if ref.path not in s_ext:

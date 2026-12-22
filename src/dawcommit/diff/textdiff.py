@@ -65,9 +65,11 @@ def _myers(a: list[int], b: list[int]) -> list[str] | None:
     when it takes more than MAX_EDITS removals and additions."""
     n, m = len(a), len(b)
     limit = min(n + m, MAX_EDITS)
-    off = limit + 1
+    off = limit + 1  # v is indexed by k + off (k runs from -d to d)
     v = [0] * (2 * limit + 3)  # furthest x on each diagonal k = x - y
     trace: list[list[int]] = []  # trace[d]: v[-d-1 .. d+1] as it was before step d
+    # d: the number of removals and additions so far; each step extends every
+    # diagonal reachable with d of them as far as it goes.
     for d in range(limit + 1):
         trace.append(v[off - d - 1 : off + d + 2])
         for k in range(-d, d + 1, 2):
@@ -76,10 +78,10 @@ def _myers(a: list[int], b: list[int]) -> list[str] | None:
             else:
                 x = v[off + k - 1] + 1  # right: a line removed
             y = x - k
-            while x < n and y < m and a[x] == b[y]:
+            while x < n and y < m and a[x] == b[y]:  # a "snake": equal lines are free
                 x, y = x + 1, y + 1
             v[off + k] = x
-            if x >= n and y >= m:
+            if x >= n and y >= m:  # both ends reached: d is the shortest edit
                 return _backtrack(trace, n, m)
     return None
 
@@ -97,14 +99,16 @@ def _backtrack(trace: list[list[int]], n: int, m: int) -> list[str]:
     """
     out: list[str] = []
     x, y = n, m
+    # From the end back to the start: at each step find the diagonal the path
+    # came from, take the equal lines (snake) back to it, then the one edit.
     for d in range(len(trace) - 1, -1, -1):
         v = trace[d]
 
-        def at(k: int, v: list[int] = v, d: int = d) -> int:
+        def at(k: int, v: list[int] = v, d: int = d) -> int:  # v as it was before step d (trace keeps v[-d-1 .. d+1])
             return v[k + d + 1]
 
         k = x - y
-        pk = k + 1 if k == -d or (k != d and at(k - 1) < at(k + 1)) else k - 1
+        pk = k + 1 if k == -d or (k != d and at(k - 1) < at(k + 1)) else k - 1  # the same choice _myers made going forward
         px = at(pk)
         py = px - pk
         while x > px and y > py:
@@ -118,7 +122,7 @@ def _backtrack(trace: list[list[int]], n: int, m: int) -> list[str]:
                 out.append("-")
                 x -= 1
         x, y = px, py
-    out.reverse()
+    out.reverse()  # collected end first
     return out
 
 

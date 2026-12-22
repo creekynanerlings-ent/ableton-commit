@@ -97,7 +97,7 @@ class CommitMixin:
                 continue
             s = LiveSet.load(self.abs(f.path))
             for ref in s.sample_refs():
-                h = self.cache_hash(ref.path)
+                h = self.cache_hash(ref.path)  # the set points at a copy in .r3v/external (this computer's or someone's)
                 if h:
                     # Relinked into an external cache: kept external under its
                     # original key (every original that maps to it).
@@ -116,7 +116,7 @@ class CommitMixin:
                         seen_missing.add(ref.relative_path)
                         missing.append(ref.relative_path)
                 elif ref.path:
-                    if self.in_project(ref.path) or ref.path in seen_ext:
+                    if self.in_project(ref.path) or ref.path in seen_ext:  # in the project: the file scan stores it
                         continue
                     local = from_slash(ref.path)
                     if not os.path.isfile(local):
@@ -125,7 +125,7 @@ class CommitMixin:
                             missing.append(ref.path)
                         continue
                     seen_ext.add(ref.path)
-                    h, n = self.store.put_file(local)
+                    h, n = self.store.put_file(local)  # a sample elsewhere on this computer: stored with the version
                     external.append(FileEntry(ref.path, h, n))
         key = lambda s: s.encode("utf-8", "surrogateescape")  # noqa: E731
         external.sort(key=lambda e: key(e.path))

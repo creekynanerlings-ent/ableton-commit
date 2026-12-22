@@ -226,26 +226,27 @@ def _device_details(a: Track, b: Track) -> list[str]:
     na, nb = a.device_names(), b.device_names()
     out: list[str] = []
     if na != nb:
-        for tag, i1, i2, j1, j2 in opcodes(na, nb):
+        for tag, i1, i2, j1, j2 in opcodes(na, nb):  # the devices added and removed, by name, as difflib pairs them
             if tag in ("delete", "replace"):
                 out += ["- device " + n for n in na[i1:i2]]
             if tag in ("insert", "replace"):
                 out += ["+ device " + n for n in nb[j1:j2]]
         return out
+    # The same devices in the same order: what changed inside each.
     for dev_a, dev_b, label in zip(da, dbs, na, strict=False):
         if fingerprint(dev_a) == fingerprint(dev_b):
             continue
         if dev_a.tag == "PluginDevice":
             out += _plugin_details(dev_a, dev_b, label)
             continue
-        la, lb = leaves(dev_a), leaves(dev_b)
+        la, lb = leaves(dev_a), leaves(dev_b)  # every value in the device, by its path
         params: set[str] = set()
         changed = 0
         for k in sorted(la.keys() | lb.keys()):
             if la.get(k) == lb.get(k) and (k in la) == (k in lb):
                 continue
             changed += 1
-            if k.endswith("/Manual@Value"):
+            if k.endswith("/Manual@Value"):  # a parameter's own value (Live's parameters keep it in Manual)
                 params.add(k.split("/")[1])
         shown = sorted(params)
         if shown:

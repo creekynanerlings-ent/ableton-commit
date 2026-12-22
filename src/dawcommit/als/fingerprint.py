@@ -68,18 +68,18 @@ def _feed(root: Node, parts: list[str], skip: frozenset[str]) -> None:
         if e.tag in NOISE_ELEMENTS or e.tag in skip:
             continue
         parts.append("<" + e.tag)
-        for k in sorted(a[0] for a in e.attrs):
+        for k in sorted(a[0] for a in e.attrs):  # attributes by name: their order doesn't matter
             if k in NOISE_ATTRS or (k == "Id" and not keeps_id(e.tag)):
                 continue
             parts.append(" " + k + "=" + e.attr(k))
         parts.append(">")
-        text = trim_space(e.text)
+        text = trim_space(e.text)  # whitespace around text is indentation, not content
         if text:
             parts.append(text)
-        stack.append(None)
+        stack.append(None)  # its end marker, popped after its children
         is_fileref = e.tag == "FileRef"
         for c in reversed(e.children):
-            if is_fileref and c.tag in FILE_LOCATION:
+            if is_fileref and c.tag in FILE_LOCATION:  # where a sample is on this computer: not what it is
                 continue
             stack.append(c)
 

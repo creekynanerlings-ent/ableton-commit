@@ -89,6 +89,8 @@ class LogMixin:
             for id in self.ancestors(h):
                 if id not in all_:
                     all_[id] = self.header(id)
+        # How many listed versions have each version as a parent: a version is listed
+        # only once all its children are (a topological sort, newest first).
         children: dict[str, int] = {}
         for m in all_.values():
             for p in m.parents or []:

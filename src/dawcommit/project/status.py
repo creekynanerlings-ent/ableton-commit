@@ -209,6 +209,8 @@ def find_renames(gone: list[FileEntry], added: list[FileEntry], content) -> list
         by_hash.setdefault(g.hash, []).append(g)
     used_gone: set[str] = set()
     rest_added = []
+    # First the same content, by hash: a gone file with the same name is preferred,
+    # else the first one not yet paired.
     for a in added:
         cands = by_hash.get(a.hash, [])
         pick = -1
@@ -223,6 +225,7 @@ def find_renames(gone: list[FileEntry], added: list[FileEntry], content) -> list
         used_gone.add(cands[pick].path)
         out.append(Renamed(cands[pick].path, a.path, True))
     rest_gone = [g for g in gone if g.path not in used_gone]
+    # Then similar text, unless comparing every pair would be too slow.
     if len(rest_gone) * len(rest_added) > MAX_SIMILAR_WORK or not rest_gone or not rest_added:
         return out
 
@@ -250,6 +253,7 @@ def find_renames(gone: list[FileEntry], added: list[FileEntry], content) -> list
             s = similarity(gt, at)
             if s >= SIMILAR_ENOUGH:
                 alike.append((i, j, s))
+    # The most alike pairs first, each file in one pair at most (a greedy match).
     alike.sort(key=lambda c: -c[2])
     taken_g, taken_a = set(), set()
     for i, j, _ in alike:
