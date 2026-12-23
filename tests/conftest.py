@@ -34,6 +34,14 @@ def _own_settings(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("DCM_CONFIG_DIR", str(tmp_path_factory.mktemp("dcm-config")))
 
 
+@pytest.fixture(autouse=True)
+def _commit_at_once(monkeypatch):
+    """Commits don't wait for sets just written to settle (test_settle checks that)."""
+    from dawcommit.project.commit import CommitMixin
+
+    monkeypatch.setattr(CommitMixin, "SETTLE_QUIET", 0.0)
+
+
 @pytest.fixture(scope="session")
 def formats() -> dict:
     with open(GOLDEN / "formats.json", encoding="utf-8") as f:

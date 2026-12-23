@@ -12,17 +12,33 @@ from typing import TYPE_CHECKING
 from ..als.als import LiveSet
 from ..store import manifest as mf
 from ..store.manifest import FileEntry, Manifest
+from . import settle
 from .index import Index
-from .repo import HASH_WORKERS, META_DIR, NothingToSnapshot, SwitchUnfinished, from_slash, is_set, now_rfc3339
+from .repo import HASH_WORKERS, META_DIR, NothingToSnapshot, R3VError, SwitchUnfinished, from_slash, is_set, now_rfc3339
 
 if TYPE_CHECKING:  # (each mixin's self: the Repo they make up, __init__.py)
     from . import Repo
 
 
+class SetsStillChanging(R3VError):
+    """A set of the project kept changing (Live still saving it) for too long to commit."""
+    code = "project_busy"
+
+    def __init__(self) -> None:
+        super().__init__("Live is still saving this project's sets: try again in a moment")
+
+
 class CommitMixin:
+    """The Repo's committing: hashing and storing the working files as a new version."""
+
+    # A commit first waits until the project's sets have stayed the same this
+    # long (Live, or a synced folder, may still be writing one), for at most
+    # SETTLE_TIMEOUT seconds. Class attributes: the tests set 0.
+    SETTLE_QUIET = 1.0
+    SETTLE_TIMEOUT = 20.0
+
     # --- committing ---
 
-    """The Repo's committing: hashing and storing the working files as a new version."""
     def guard_switch(self: Repo) -> None:
         """Refuses to go on while a switch is left half-way.
 
@@ -33,9 +49,16 @@ class CommitMixin:
             raise SwitchUnfinished()
 
     def snapshot(self: Repo, message: str) -> Manifest:
-        """Records the working files as a new version on top of HEAD."""
+        """Records the working files as a new version on top of HEAD, once
+        Live has finished writing the project's sets.
+
+        Raises:
+            SetsStillChanging: A set kept changing for SETTLE_TIMEOUT seconds.
+        """
         self.guard_switch()
         self.guard_latest()
+        if not settle.wait_still(self.root, self.SETTLE_QUIET, self.SETTLE_TIMEOUT):
+            raise SetsStillChanging()
         m, ix = self.working_manifest(message)
         self.save(m)
         self.set_head(m.id)
