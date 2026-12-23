@@ -117,7 +117,7 @@ The plugin only sees what Live has saved. So the order is always:
 - A **Mac** (macOS 12 or newer) or a **Windows 10/11** PC.
 - The installer file:
   - Mac: **DAW Commit 0.1.0.pkg**
-  - Windows: **DAW Commit Setup.exe**
+  - Windows: **DAW Commit 0.1.0 Setup.exe**
 
 Your song needs to be saved as a **Live project**: a folder with your `.als`
 file and a folder called **Ableton Project Info** inside it. Live makes this
@@ -147,7 +147,7 @@ That's it. There's nothing else to install.
 ## Install on Windows
 
 1. **Close Ableton Live** if it's open.
-2. **Double-click** `DAW Commit Setup.exe`.
+2. **Double-click** `DAW Commit 0.1.0 Setup.exe`.
 3. If Windows shows **"Windows protected your PC"**, click **More info**, then
    **Run anyway**. (This appears because the installer isn't signed yet.)
 4. Click **Yes** if Windows asks whether to allow changes.
