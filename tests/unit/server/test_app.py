@@ -366,6 +366,20 @@ def test_backup_both_kinds_and_open(client, proj, monkeypatch):
     assert client.post("/api/open", {"project": proj, "absolute": os.path.join(other, "x.cfg")})[0] == 400
 
 
+def test_backup_collect_without_room_fails_with_why(client, proj, monkeypatch):
+    from dawcommit.project import checkout
+
+    client.post("/api/commit", {"project": proj, "message": "v"})
+    monkeypatch.setattr(checkout, "free_space", lambda folder: 0)
+    size = client.get("/api/backup/size", project=proj, ref="main")[1]["result"]
+    assert size["free"] == 0
+    status, r = client.post("/api/backup", {"project": proj, "ref": "main", "collect": True})
+    assert status == 202, r
+    job = _follow_backup(client, proj)
+    assert job["state"] == "failed" and "not enough disk space" in job["message"], job
+    assert not os.path.exists(job["folder"])
+
+
 def _follow_backup(client, proj):
     for _ in range(500):
         job = client.get("/api/backup/job", project=proj)[1]["result"]

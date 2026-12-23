@@ -365,6 +365,15 @@ def test_backup_save_and_collect(proj, tmp_path):
     assert js("status", folder=proj)[1]["result"]["changes"] == []
 
 
+def test_backup_collect_without_room(proj, tmp_path, monkeypatch):
+    from dawcommit.project import checkout
+
+    js("commit", "-m", "a", folder=proj)
+    monkeypatch.setattr(checkout, "free_space", lambda folder: 0)
+    code, out, err = run("backup", "HEAD", "--collect", "--out", str(tmp_path / "c"), folder=proj)
+    assert code != 0 and "not enough disk space" in err and not (tmp_path / "c").exists()
+
+
 def test_export_is_backup_collect(proj, tmp_path):
     js("commit", "-m", "a", folder=proj)
     code, r = js("export", "HEAD", folder=proj)
