@@ -78,6 +78,7 @@ set(DCM_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../build/engine/dcm" CACHE PATH 
 # --- the logic the tests cover, without the SDK's plug-in parts ---
 add_library(dcm_core STATIC
     src/engine.cpp
+    src/finder.cpp
     src/state.cpp
 )
 target_include_directories(dcm_core PUBLIC src ${choc_SOURCE_DIR})

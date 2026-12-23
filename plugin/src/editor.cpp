@@ -12,7 +12,9 @@ using namespace Steinberg;
 
 namespace dcm {
 
-Editor::Editor(Controller* c) : CPluginView(nullptr), controller(c)
+Editor::Editor(Controller* c)
+    : CPluginView(nullptr), controller(c),
+      finder([] { return runningEngine(engineCardFile()); }, [] { return !startOwnEngine().empty(); })
 {
     ViewRect r(0, 0, kWidth, kHeight);
     setRect(r);
@@ -85,20 +87,13 @@ void Editor::removedFromParent()
 
 void Editor::load()
 {
-    if (!web || loading) // (webviewIsReady and attachedToParent can both ask)
+    // The starting page at once; it asks dcmPluginEngineUrl until the finder
+    // has an engine (straight away when one already runs). (webviewIsReady
+    // and attachedToParent can both ask: a second request joins the first.)
+    if (!web)
         return;
-    loading = true;
-    if (auto card = runningEngine(engineCardFile())) {
-        enginePort = card->port;
-        web->navigate(pageUrlWithToken(card->port, controller->project(), card->token));
-    } else {
-        auto engine = startOwnEngine();
-        if (engine.empty())
-            web->setHTML(noEnginePage(lookedFor()));
-        else
-            web->setHTML(startingPage(30000, engineLogFile()));
-    }
-    loading = false;
+    finder.request(true);
+    showStartingPage();
 }
 
 std::string Editor::lookedFor()
@@ -160,12 +155,6 @@ void Editor::stopHeartbeat()
         heartbeat.join();
 }
 
-void Editor::reload()
-{
-    loading = false;
-    load();
-}
-
 void Editor::bindFunctions()
 {
     // The page asks for these with window.dcmPluginGetProject() and so on
@@ -179,23 +168,28 @@ void Editor::bindFunctions()
         return choc::value::createBool(true);
     });
     web->bind("dcmPluginStartEngine", [this](const choc::value::ValueView&) -> choc::value::Value {
-        // The page lost its engine: if one runs (it may be a new one, on a
-        // new port), go to it; else start one and wait for it there.
-        if (runningEngine(engineCardFile())) {
-            reload();
-            return choc::value::createBool(true);
-        }
-        if (startOwnEngine().empty())
-            return choc::value::createBool(false);
+        // The page lost its engine: look again (a new one may run on a new
+        // port), starting one if there's none, and wait on the starting page.
+        finder.request(true);
         showStartingPage();
         return choc::value::createBool(true);
     });
-    // The starting page asks this until it answers an address: the app's
-    // page with the token, once an engine has proved it holds that token.
+    // The starting page asks this until it answers: the app's page with the
+    // token once an engine has proved it holds that token, "missing:<where
+    // the plug-in looked>" when there's no engine to start, "failed" when it
+    // started but never answered, "" while the finder is still looking.
+    // (Never waits: it only reads what the finder found.)
     web->bind("dcmPluginEngineUrl", [this](const choc::value::ValueView&) -> choc::value::Value {
-        auto card = runningEngine(engineCardFile());
-        if (!card)
+        auto card = finder.latest();
+        if (!card) {
+            if (finder.missing())
+                return choc::value::createString("missing:" + lookedFor());
+            if (finder.failed())
+                return choc::value::createString("failed");
+            if (!finder.searching())
+                finder.request(true);
             return choc::value::createString("");
+        }
         enginePort = card->port;
         return choc::value::createString(pageUrlWithToken(card->port, controller->project(), card->token));
     });

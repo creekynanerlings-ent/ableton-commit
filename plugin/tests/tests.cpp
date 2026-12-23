@@ -3,6 +3,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -10,6 +11,7 @@
 #include <thread>
 
 #include "engine.h"
+#include "finder.h"
 #include "pages.h"
 #include "state.h"
 
@@ -256,9 +258,117 @@ TEST_CASE("the saved state")
 
 TEST_CASE("the plug-in's own pages escape what they show")
 {
-    auto p = startingPage(30000, "/tmp/<log>");
-    CHECK(p.find("&lt;log&gt;") != std::string::npos);
+    auto p = startingPage(30000, "C:\\Logs\\</script><b>\"x\".log");
+    CHECK(p.find("</script><b>") == std::string::npos); // (only the page's own </script>)
+    CHECK(p.find("\"C:\\\\Logs\\\\\\u003c/script\\u003e\\u003cb\\u003e\\\"x\\\".log\"") != std::string::npos);
     CHECK(p.find("dcmPluginEngineUrl") != std::string::npos);
+    CHECK(p.find("missing:") != std::string::npos);
     CHECK(p.find("#t=") == std::string::npos); // (no token in it)
-    CHECK(noEnginePage("C:\\<x>").find("&lt;x&gt;") != std::string::npos);
+}
+
+TEST_CASE("jsString")
+{
+    CHECK(jsString("") == "\"\"");
+    CHECK(jsString("a\"b\\c") == "\"a\\\"b\\\\c\"");
+    CHECK(jsString("<\n") == "\"\\u003c\\u000a\"");
+    CHECK(jsString("caf\xc3\xa9") == "\"caf\xc3\xa9\""); // (UTF-8 kept)
+}
+
+// --- finding the engine without holding up Live ---
+
+namespace {
+EngineCard card(int port) { return EngineCard{port, "tok"}; }
+
+template <class F> bool waitFor(F ok, int ms = 3000)
+{
+    auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while (!ok()) {
+        if (std::chrono::steady_clock::now() > until)
+            return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return true;
+}
+
+double msSince(std::chrono::steady_clock::time_point t)
+{
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+}
+} // namespace
+
+TEST_CASE("the finder never waits for a slow engine")
+{
+    EngineFinder f([] { std::this_thread::sleep_for(std::chrono::milliseconds(500)); return std::optional(card(4321)); },
+                   [] { return true; });
+    auto t = std::chrono::steady_clock::now();
+    f.request(true);
+    CHECK_FALSE(f.latest());
+    CHECK(f.searching());
+    CHECK(msSince(t) < 50);
+    REQUIRE(waitFor([&] { return f.latest().has_value(); }));
+    CHECK(f.latest()->port == 4321);
+    CHECK_FALSE(f.searching());
+}
+
+TEST_CASE("the finder starts the engine once, then waits for it to prove itself")
+{
+    std::atomic<int> checks{0}, starts{0};
+    EngineFinder f([&]() -> std::optional<EngineCard> {
+                       return ++checks >= 4 ? std::optional(card(5555)) : std::nullopt;
+                   },
+                   [&] { ++starts; return true; }, 10, 3000);
+    f.request(true);
+    f.request(true); // (one search at a time: this one joins it)
+    REQUIRE(waitFor([&] { return f.latest().has_value(); }));
+    CHECK(starts == 1);
+    CHECK(checks == 4);
+    CHECK_FALSE(f.missing());
+    CHECK_FALSE(f.failed());
+}
+
+TEST_CASE("the finder says when there's no engine, or it never answered")
+{
+    std::atomic<int> starts{0};
+    EngineFinder none([] { return std::optional<EngineCard>(); }, [&] { ++starts; return false; }, 10, 200);
+    none.request(true);
+    REQUIRE(waitFor([&] { return !none.searching(); }));
+    CHECK(none.missing());
+    CHECK_FALSE(none.failed());
+    CHECK(starts == 1);
+
+    EngineFinder silent([] { return std::optional<EngineCard>(); }, [] { return true; }, 10, 200);
+    silent.request(true);
+    REQUIRE(waitFor([&] { return !silent.searching(); }));
+    CHECK(silent.failed());
+    CHECK_FALSE(silent.missing());
+
+    std::atomic<int> started{0};
+    EngineFinder lookOnly([] { return std::optional<EngineCard>(); }, [&] { ++started; return true; });
+    lookOnly.request(false);
+    REQUIRE(waitFor([&] { return !lookOnly.searching(); }));
+    CHECK(started == 0);
+    CHECK_FALSE(lookOnly.latest());
+}
+
+TEST_CASE("a new search forgets the engine found before")
+{
+    std::atomic<int> port{1111};
+    EngineFinder f([&] { return std::optional(card(port)); }, [] { return true; });
+    f.request(true);
+    REQUIRE(waitFor([&] { return f.latest().has_value(); }));
+    port = 2222; // (the engine stopped, and a new one runs on another port)
+    f.request(true);
+    REQUIRE(waitFor([&] { return f.latest().has_value(); }));
+    CHECK(f.latest()->port == 2222);
+}
+
+TEST_CASE("closing the window during a search doesn't wait for the engine to start")
+{
+    auto t = std::chrono::steady_clock::now();
+    {
+        EngineFinder f([] { return std::optional<EngineCard>(); }, [] { return true; }, 300, 30000);
+        f.request(true);
+        std::this_thread::sleep_for(std::chrono::milliseconds(50)); // (in its wait between checks)
+    }
+    CHECK(msSince(t) < 300);
 }

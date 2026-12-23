@@ -10,6 +10,7 @@
 #include <string>
 #include <thread>
 
+#include "finder.h"
 #include "public.sdk/source/common/pluginview.h"
 
 namespace choc::ui {
@@ -37,7 +38,6 @@ public:
 
 private:
     void load();
-    void reload();
     void showStartingPage();
     std::string lookedFor();
     static std::string startOwnEngine();
@@ -53,7 +53,9 @@ private:
 
     Steinberg::IPtr<Controller> controller;
     std::unique_ptr<choc::ui::WebView> web;
-    bool loading = false;
+    // Finds (or starts) the engine on a thread of its own: nothing that waits
+    // for the engine runs on Live's interface thread.
+    EngineFinder finder;
     // The engine's port once one proved itself (0 before): the only place the
     // web view may go.
     std::atomic<int> enginePort{0};
