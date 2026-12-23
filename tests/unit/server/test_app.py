@@ -19,12 +19,14 @@ from dawcommit.server import registry
 
 from ...conftest import LIVE, write
 
+TOKEN = "test-token-0123456789"
+
 
 @pytest.fixture
 def server(monkeypatch):
     monkeypatch.setattr(livecheck, "open_set", lambda root: "")
     monkeypatch.setattr(livecheck, "running", lambda: False)
-    srv = appmod.make_server(0)
+    srv = appmod.make_server(0, token=TOKEN)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     yield srv.server_address[1]
@@ -33,12 +35,13 @@ def server(monkeypatch):
 
 
 class Client:
-    def __init__(self, port: int) -> None:
+    def __init__(self, port: int, token: str = TOKEN) -> None:
         self.port = port
+        self.token = token
 
     def req(self, method: str, path: str, body=None, headers=None):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
-        h = {"Host": f"127.0.0.1:{self.port}"}
+        h = {"Host": f"127.0.0.1:{self.port}", "X-DCM-Token": self.token}
         data = None
         if body is not None:
             data = json.dumps(body).encode()
@@ -161,7 +164,7 @@ def test_errors_map_to_http_statuses(client, proj, monkeypatch):
     status, r = client.get("/api/nope")
     assert status == 404
     c = http.client.HTTPConnection("127.0.0.1", client.port, timeout=30)
-    c.request("POST", "/api/commit", body=b"{x", headers={"Host": f"127.0.0.1:{client.port}",
+    c.request("POST", "/api/commit", body=b"{x", headers={"Host": f"127.0.0.1:{client.port}", "X-DCM-Token": TOKEN,
                                                           "Content-Type": "application/json"})
     assert c.getresponse().status == 400  # not JSON
     c.close()
@@ -283,9 +286,11 @@ def test_open_app(client, monkeypatch):
     opened = []
     monkeypatch.setattr(appmod, "_open_url", opened.append)
     status, r = client.post("/api/open-app", {"tab": "history"})
-    assert status == 200 and opened == [f"http://127.0.0.1:{client.port}/?view=app&tab=history"]
+    base = f"http://127.0.0.1:{client.port}/?view=app"
+    assert status == 200 and opened == [base + f"&tab=history#t={TOKEN}"]
+    assert r["result"]["opened"] == base + "&tab=history"  # (the token isn't sent back)
     client.post("/api/open-app", {"tab": "<script>"})
-    assert opened[-1] == f"http://127.0.0.1:{client.port}/?view=app"
+    assert opened[-1] == base + f"#t={TOKEN}"
 
 
 def test_idle_exit_stops_once_nothing_asks():
@@ -294,7 +299,7 @@ def test_idle_exit_stops_once_nothing_asks():
     srv = appmod.make_server(0, idle_exit=0.6)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
-    c = Client(srv.server_address[1])
+    c = Client(srv.server_address[1], srv.token)
     for _ in range(4):  # asked every 0.3 s: stays up
         assert c.get("/api/version")[0] == 200
         time.sleep(0.3)
@@ -476,3 +481,34 @@ def test_a_page_gone_before_its_answer_is_not_logged(capsys):
         assert "ValueError: a real bug" in capsys.readouterr().err
     finally:
         srv.server_close()
+
+
+# --- the token: only the engine's own page and plug-in can use it ---
+
+def test_api_needs_the_token(client, proj):
+    for headers in ({"X-DCM-Token": ""}, {"X-DCM-Token": "wrong"}):
+        status, r = client.req("GET", "/api/projects", headers=headers)
+        assert status == 403 and r["error"]["code"] == "forbidden"
+        status, r = client.req("POST", "/api/commit", {"project": proj, "message": "x"}, headers=headers)
+        assert status == 403
+    bare = http.client.HTTPConnection("127.0.0.1", client.port, timeout=30)
+    bare.request("GET", "/api/version", headers={"Host": f"127.0.0.1:{client.port}"})  # no header at all
+    assert bare.getresponse().status == 403
+    bare.close()
+    assert client.get("/api/projects")[0] == 200  # with it
+
+
+def test_page_needs_no_token(client):
+    status, _ = client.req("GET", "/", headers={"X-DCM-Token": ""})
+    assert status == 200
+
+
+def test_hello_proves_the_engine_without_the_token(client):
+    from dawcommit.server import enginefile
+
+    nonce = "0123456789abcdef0123456789abcdef"
+    status, r = client.req("GET", f"/api/hello?nonce={nonce}", headers={"X-DCM-Token": ""})
+    assert status == 200 and r["result"]["proof"] == enginefile.proof(TOKEN, nonce)
+    assert TOKEN not in json.dumps(r)
+    for bad in ("", "abc", "Z" * 32, "0" * 200):
+        assert client.req("GET", f"/api/hello?nonce={bad}", headers={"X-DCM-Token": ""})[0] == 400

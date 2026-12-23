@@ -8,7 +8,9 @@ merge_conflict 409, set_open_in_live 423, project_busy 503, others 500).
 
 Only this computer can reach it: it listens on 127.0.0.1, answers only to
 a Host of localhost or 127.0.0.1 (no DNS rebinding), and takes changes only
-as JSON posts from its own page (no cross-site form posts).
+as JSON posts from its own page (no cross-site form posts). And only its
+own page and plug-in can use it: every API request needs the engine's token
+(header X-DCM-Token), which only this user can read (enginefile).
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ from .. import __version__
 from ..cli import main as climain
 from ..platform import livecheck, opening
 from ..project import R3VError, Repo
-from . import backupjobs, livehandoff, registry
+from . import backupjobs, enginefile, livehandoff, registry
 
 HTTP_STATUS = {"usage": 400, "not_a_project": 404, "merge_conflict": 409, "set_open_in_live": 423,
                "project_busy": 503}
@@ -73,11 +75,13 @@ def _status_of(envelope: dict) -> int:
 class API:
     """The routes: (method, path) -> function(query, body) -> (status, JSON)."""
 
-    def __init__(self, port: int = 0, handoffs: livehandoff.HandOffs | None = None) -> None:
+    def __init__(self, port: int = 0, handoffs: livehandoff.HandOffs | None = None, token: str = "") -> None:
         self.port = port
+        self.token = token or enginefile.new_token()
         self.handoffs = handoffs or livehandoff.HandOffs(run_cli)
         self.backups = backupjobs.BackupJobs()
         self.routes = {
+            ("GET", "/api/hello"): self.hello,
             ("GET", "/api/version"): self.version,
             ("GET", "/api/projects"): self.projects,
             ("POST", "/api/projects"): self.add_project,
@@ -119,6 +123,23 @@ class API:
         }
 
     # --- routes ---
+
+    def hello(self, q, b):
+        """GET /api/hello?nonce=...: proves this is the engine named in
+        engine.json, without the caller sending the token (enginefile.proof).
+        The only route that needs no token.
+
+        Args:
+            q: The query string's values (``nonce``: 16 to 128 hex digits).
+            b: The JSON body.
+
+        Returns:
+            The HTTP status and the JSON envelope.
+        """
+        nonce = str(q.get("nonce", ""))
+        if not 16 <= len(nonce) <= 128 or any(c not in "0123456789abcdef" for c in nonce):
+            return 400, _error("usage", "nonce: 16 to 128 lowercase hex digits")
+        return 200, {"ok": True, "result": {"proof": enginefile.proof(self.token, nonce), "version": __version__}}
 
     def version(self, q, b):
         """GET /api/version: this program's version and platform.
@@ -198,12 +219,13 @@ class API:
     def open_app(self, q, b):
         """Shows the whole app in the browser (from the device, whose own web
         view can't open windows)."""
-        url = f"http://127.0.0.1:{self.port}/?view=app"
+        query = "view=app"
         tab = str(b.get("tab", ""))
         if tab in ("changes", "history", "branches"):
-            url += "&tab=" + tab
+            query += "&tab=" + tab
+        url = enginefile.page_url(self.port, self.token, query)
         _open_url(url)
-        return 200, {"ok": True, "result": {"opened": url}}
+        return 200, {"ok": True, "result": {"opened": url.split("#")[0]}}
 
     def open_file(self, q, b):
         """Opens a set (in Live), or shows a folder, from the project."""
@@ -521,6 +543,7 @@ class EngineServer(ThreadingHTTPServer):
     something (for --idle-exit)."""
 
     last_request: float = 0.0
+    token: str = ""
 
     def handle_error(self, request, client_address) -> None:
         """A page that went before its answer came (the plugin's window
@@ -585,6 +608,9 @@ class Handler(BaseHTTPRequestHandler):
             if method != "GET":
                 return self._send(405, _error("usage", "method not allowed"))
             return self._static(url.path)
+        if url.path != "/api/hello" and not enginefile.same(self.headers.get(enginefile.HEADER) or "", self.api.token):
+            return self._send(HTTPStatus.FORBIDDEN, _error("forbidden", "the request has no valid token",
+                                                           hint="open the page from the plug-in, or with dcm serve --open"))
         if method == "POST":
             if not self._origin_ok() or not (self.headers.get("Content-Type") or "").startswith("application/json"):
                 return self._send(HTTPStatus.FORBIDDEN, _error("forbidden", "posts come as JSON from the app's page"))
@@ -666,12 +692,13 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def make_server(port: int = 8765, idle_exit: float = 0) -> EngineServer:
+def make_server(port: int = 8765, idle_exit: float = 0, token: str = "") -> EngineServer:
     """The server on 127.0.0.1:port (0: any free port). idle_exit: stop after
     that many seconds without a request (the plugin starts the engine; its
     page asks every few seconds while open, so the engine goes once nothing
-    shows it)."""
-    api = API(port)
+    shows it). token: the secret its API asks for ("": a new one, in
+    ``server.token``)."""
+    api = API(port, token=token)
 
     class BoundHandler(Handler):
         pass
@@ -681,6 +708,7 @@ def make_server(port: int = 8765, idle_exit: float = 0) -> EngineServer:
     server = EngineServer(("127.0.0.1", port), handler)
     handler.port = api.port = server.server_address[1]  # (port 0: the one picked)
     server.last_request = time.monotonic()
+    server.token = api.token
     if idle_exit > 0:
         threading.Thread(target=_stop_when_idle, args=(server, idle_exit, api.busy), daemon=True).start()
     return server
@@ -710,19 +738,39 @@ def _stop_when_idle(server: EngineServer, idle: float, busy: Callable[[], bool] 
 def serve(port: int = 8765, open_browser: bool = False, idle_exit: float = 0) -> None:  # pragma: no cover
     """Runs the app's server (``dcm serve``) until Ctrl+C, or until idle.
 
+    One engine runs per user (enginefile.hold): when one already does, this
+    says where (and opens it, with open_browser) instead of starting another.
+
     Args:
         port: The port to listen on, on 127.0.0.1 (0: any free one).
         open_browser: Open the page in the browser once it's up.
         idle_exit: Stop after this many seconds without a request (0: never).
     """
-    server = make_server(port, idle_exit)
-    url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"DAW Commit at {url}  (Ctrl+C to stop)", flush=True)
-    if open_browser:
-        threading.Timer(0.3, webbrowser.open, (url,)).start()
+    release = enginefile.hold()
+    if release is None:
+        card = enginefile.read()
+        if card is None:
+            print("DAW Commit's engine is already running (starting up)", flush=True)
+            return
+        url = enginefile.page_url(card["port"], card["token"])
+        print(f"DAW Commit is already running at {url}", flush=True)
+        if open_browser:
+            webbrowser.open(url)
+        return
     try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
+        server = make_server(port, idle_exit)
+        bound = server.server_address[1]
+        enginefile.write(bound, server.token)
+        url = enginefile.page_url(bound, server.token)
+        print(f"DAW Commit at {url}  (Ctrl+C to stop)", flush=True)
+        if open_browser:
+            threading.Timer(0.3, webbrowser.open, (url,)).start()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            enginefile.remove(server.token)
+            server.server_close()
     finally:
-        server.server_close()
+        release()

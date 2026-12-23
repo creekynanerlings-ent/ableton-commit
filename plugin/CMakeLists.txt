@@ -82,7 +82,7 @@ add_library(dcm_core STATIC
 )
 target_include_directories(dcm_core PUBLIC src ${choc_SOURCE_DIR})
 if(WIN32)
-    target_link_libraries(dcm_core PUBLIC ws2_32 shell32)
+    target_link_libraries(dcm_core PUBLIC ws2_32 shell32 bcrypt)
     target_compile_definitions(dcm_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
 endif()
 

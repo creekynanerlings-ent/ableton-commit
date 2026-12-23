@@ -1,8 +1,9 @@
 // The plug-in's window: the app's page in the system's web view (WKWebView
-// on macOS, WebView2 on Windows), resizable. Opening it starts the engine
-// when nothing answers yet.
+// on macOS, WebView2 on Windows), resizable. Opening it finds the user's
+// engine (engine.json, checked with /api/hello) or starts one.
 #pragma once
 
+#include <atomic>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -36,6 +37,10 @@ public:
 
 private:
     void load();
+    void reload();
+    void showStartingPage();
+    std::string lookedFor();
+    static std::string startOwnEngine();
     void bindFunctions();
     void startHeartbeat();
     void stopHeartbeat();
@@ -49,6 +54,9 @@ private:
     Steinberg::IPtr<Controller> controller;
     std::unique_ptr<choc::ui::WebView> web;
     bool loading = false;
+    // The engine's port once one proved itself (0 before): the only place the
+    // web view may go.
+    std::atomic<int> enginePort{0};
     std::thread heartbeat;
     std::mutex heartbeatMutex;
     std::condition_variable heartbeatWake;

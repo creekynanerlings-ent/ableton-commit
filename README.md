@@ -42,7 +42,7 @@ dcm export HEAD~2                 # the same as backup --collect
 ## The app
 
 ```sh
-dcm serve --open                  # http://127.0.0.1:8765 in your browser
+dcm serve --open                  # the app in your browser (it prints its address)
 ```
 
 Your projects, what changed in them (sets: tracks, devices, clips), a commit
@@ -61,6 +61,15 @@ the first time it asks which project the set belongs to (it suggests the one
 open in Live) and remembers it in the set; then it shows what changed since
 your last version, a commit box, the history and branches. It starts the
 engine itself and the engine stops on its own a while after Live closes.
+
+Only the plug-in and the app's own page can use the engine. One engine runs
+per user; it writes its port and a secret token to `engine.json` in the
+app's settings folder (`~/Library/Application Support/DAW Commit`,
+`%APPDATA%\DAW Commit`), readable by you alone, and answers its API only to
+requests that carry the token (`X-DCM-Token`). The plug-in checks the engine
+holds that token (`GET /api/hello`) before it shows its page, and gives the
+page the token after `#` in its address. Other user accounts on the same
+computer, and apps that can't read your files, can't use it.
 
 Switching branches, going back to a version, merging, bringing back parked
 changes and discarding work from the plug-in while Live runs: Live keeps the
@@ -104,7 +113,7 @@ The app's page is a Node project in `ui/` (Svelte, Vite, TypeScript):
 
 ```sh
 cd ui && npm install
-npm run dev        # with `dcm serve` running: live reload at http://localhost:5173
+npm run dev        # with `dcm serve` running: live reload at http://localhost:5173/#t=<its token>
 npm test && npm run check
 npm run build      # into src/dawcommit/server/web (committed: dcm serve needs no Node)
 ```

@@ -41,23 +41,24 @@ inline const char* kPageStyle = R"(
   @keyframes go { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
 </style>)";
 
-/// Shown while the engine starts: asks it every 400 ms (an answer of any kind
-/// means it's up: no-cors), then goes to the app; after timeoutMs, says so.
-inline std::string startingPage(const std::string& appUrl, int port, int timeoutMs, const std::string& logFile)
+/// Shown while the engine starts: asks the plug-in every 400 ms for the
+/// app's address (window.dcmPluginEngineUrl: "" until an engine has proved
+/// itself), then goes there; after timeoutMs, says so. The token isn't in
+/// this page: the plug-in hands over the address only once the engine is checked.
+inline std::string startingPage(int timeoutMs, const std::string& logFile)
 {
-    std::string url = htmlEscape(appUrl);
     return std::string("<!doctype html><html><head><meta charset=\"utf-8\"><title>DAW Commit</title>") +
            kPageStyle + R"(</head><body><div class="box"><div class="logo"></div>
 <h1 id="t">Starting DAW Commit…</h1><p id="m">Reading your project's versions.</p><div class="bar" id="b"><i></i></div>
 </div><script>
-const app = ")" + url + R"(";
-const ping = "http://127.0.0.1:)" + std::to_string(port) + R"(/api/version";
 const until = Date.now() + )" + std::to_string(timeoutMs) + R"(;
 async function poll() {
   try {
-    await fetch(ping, { mode: "no-cors", cache: "no-store" });
-    location.replace(app);
-    return;
+    const url = window.dcmPluginEngineUrl ? await window.dcmPluginEngineUrl() : "";
+    if (url) {
+      location.replace(url);
+      return;
+    }
   } catch (e) {}
   if (Date.now() > until) {
     document.getElementById("t").textContent = "DAW Commit didn't start";
