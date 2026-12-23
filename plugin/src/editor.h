@@ -53,6 +53,7 @@ private:
 
     Steinberg::IPtr<Controller> controller;
     std::unique_ptr<choc::ui::WebView> web;
+    void* message = nullptr; // (showNoWebView's, while there's no web view)
     // Finds (or starts) the engine on a thread of its own: nothing that waits
     // for the engine runs on Live's interface thread.
     EngineFinder finder;
@@ -71,6 +72,11 @@ namespace platform {
 void attach(void* parent, void* child, int width, int height);
 void resize(void* child, int width, int height);
 void detach(void* child);
+/// Shown in place of the app when the system's web view can't start (on
+/// Windows: the WebView2 runtime is missing). A view/window of its own,
+/// inside parent; resize() sizes it. destroyMessage() takes it away.
+void* showNoWebView(void* parent, int width, int height);
+void destroyMessage(void* view);
 /// The system's "choose a folder" dialog; "" when cancelled.
 std::string chooseFolder(void* parent, const std::string& start);
 } // namespace platform

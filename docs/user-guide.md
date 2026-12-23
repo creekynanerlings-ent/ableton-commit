@@ -550,6 +550,14 @@ open, a yellow bar at the top of the plugin reminds you of this.
 
 Still missing? Run the installer again, then quit and reopen Live.
 
+### Windows: the plugin window says it needs WebView2
+
+DAW Commit's window is shown by Microsoft Edge WebView2 Runtime, a free part
+of Windows that most PCs already have. If yours doesn't, the window says so.
+Click **Get WebView2 from Microsoft**, download and install the "Evergreen"
+runtime, then close the plugin window and open it again. Your sound isn't
+affected while it's missing: the plugin passes audio through as normal.
+
 ### The plugin shows "Starting DAW Commit again…"
 
 It's restarting its background helper. Wait a few seconds. If it stays, close

@@ -43,3 +43,41 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/f /im dcm.exe /fi ""MODULES eq pyt
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{commoncf64}\VST3\{#AppName}.vst3"
+
+[Code]
+// The plug-in's window is a web page shown by Microsoft Edge WebView2
+// Runtime. Windows 11 and up-to-date Windows 10 have it; some PCs don't. Its
+// registry key, per Microsoft ("Detect if a WebView2 Runtime is already
+// installed"): a version ("pv") other than empty or 0.0.0.0. (Some per-user
+// installs leave no key, so this only offers the page; the plug-in itself
+// says so too if its window can't start.)
+const
+  WebView2Key = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+  WebView2Page = 'https://developer.microsoft.com/microsoft-edge/webview2/';
+
+function HasVersion(Root: Integer; Key: String): Boolean;
+var
+  V: String;
+begin
+  Result := RegQueryStringValue(Root, Key, 'pv', V) and (V <> '') and (V <> '0.0.0.0');
+end;
+
+function HasWebView2: Boolean;
+begin
+  Result := HasVersion(HKLM, 'SOFTWARE\WOW6432Node\' + WebView2Key)
+    or HasVersion(HKLM, 'SOFTWARE\' + WebView2Key)
+    or HasVersion(HKCU, 'Software\' + WebView2Key);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  if (CurStep = ssPostInstall) and not HasWebView2 then
+    if SuppressibleMsgBox('DAW Commit is installed, but its window needs Microsoft Edge WebView2 Runtime, '
+        + 'and it doesn''t look like it''s on this PC.' + #13#10#13#10
+        + 'It''s free from Microsoft. Open its download page now? (Install the "Evergreen" runtime.) '
+        + 'If DAW Commit''s window opens fine in Live, you already have it.',
+        mbConfirmation, MB_YESNO, IDNO) = IDYES then
+      ShellExec('open', WebView2Page, '', '', SW_SHOWNORMAL, ewNoWait, Code);
+end;

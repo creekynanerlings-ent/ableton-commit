@@ -47,6 +47,8 @@ tresult PLUGIN_API Editor::onSize(ViewRect* newSize)
     CPluginView::onSize(newSize);
     if (web)
         platform::resize(web->getViewHandle(), newSize->getWidth(), newSize->getHeight());
+    if (message)
+        platform::resize(message, newSize->getWidth(), newSize->getHeight());
     return kResultTrue;
 }
 
@@ -66,7 +68,9 @@ void Editor::attachedToParent()
     o.webviewIsReady = [this](choc::ui::WebView&) { load(); };
     web = std::make_unique<choc::ui::WebView>(o);
     if (!web->loadedOK()) {
+        // (On Windows: no WebView2 runtime. Say so, rather than a blank window.)
         web.reset();
+        message = platform::showNoWebView(systemWindow, rect.getWidth(), rect.getHeight());
         return;
     }
     bindFunctions();
@@ -82,6 +86,10 @@ void Editor::removedFromParent()
     if (web) {
         platform::detach(web->getViewHandle());
         web.reset();
+    }
+    if (message) {
+        platform::destroyMessage(message);
+        message = nullptr;
     }
 }
 

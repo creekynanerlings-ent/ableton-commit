@@ -109,6 +109,20 @@ if(APPLE)
     smtg_target_set_bundle(${target}
         BUNDLE_IDENTIFIER com.creekynanerlings.dawcommit.vst3
         COMPANY_NAME "Creeky Nanerlings Productions")
+    # The SDK fills the bundle's Info.plist in only for Xcode builds: with
+    # Ninja or Make its identifier and version were left empty. Set them
+    # (and the template, a plug-in bundle rather than an app) for every
+    # generator.
+    string(TIMESTAMP DCM_YEAR "%Y")
+    set_target_properties(${target} PROPERTIES
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/mac/Info.plist.in"
+        MACOSX_BUNDLE_GUI_IDENTIFIER com.creekynanerlings.dawcommit.vst3
+        MACOSX_BUNDLE_BUNDLE_NAME "DAW Commit"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_LONG_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_INFO_STRING "DAW Commit ${PROJECT_VERSION}"
+        MACOSX_BUNDLE_COPYRIGHT "© ${DCM_YEAR} Creeky Nanerlings Productions")
 elseif(WIN32)
     target_link_libraries(${target} PRIVATE ole32 shell32 user32 uuid)
 endif()
