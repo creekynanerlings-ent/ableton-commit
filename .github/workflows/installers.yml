@@ -11,9 +11,14 @@ jobs:
   build:
     strategy:
       fail-fast: false
+      # macOS runs on the maintainer's own Mac (a self-hosted runner):
+      # GitHub's hosted Apple Silicon Macs stopped picking up jobs on
+      # 2026-12-22. A pull request from a fork never gets it, so strangers'
+      # code doesn't run there.
       matrix:
-        os: [macos-15, windows-latest]
-    runs-on: ${{ matrix.os }}
+        include: ${{ fromJSON(github.event.pull_request.head.repo.fork && '[{"name":"windows","runs-on":"windows-latest"}]' || '[{"name":"windows","runs-on":"windows-latest"},{"name":"macos","runs-on":["self-hosted","macOS","ARM64"]}]') }}
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.runs-on }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
