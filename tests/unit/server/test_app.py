@@ -181,8 +181,9 @@ def test_only_this_computers_page(client, proj):
 
 
 def test_live_and_open(client, proj, monkeypatch):
-    opened = []
+    opened, shown = [], []
     monkeypatch.setattr(appmod, "_open_with_system", opened.append)
+    monkeypatch.setattr(appmod, "_show_folder", shown.append)
     monkeypatch.setattr(livecheck, "running", lambda: True)
     monkeypatch.setattr(livecheck, "open_set", lambda root: "?")
     assert client.get("/api/live", project=proj)[1]["result"] == {"running": True, "open_set": "?"}
@@ -198,7 +199,45 @@ def test_live_and_open(client, proj, monkeypatch):
     assert client.post("/api/export", {"project": proj, "ref": "HEAD"})[0] == 404  # (now: /api/backup)
     _, env = appmod.run_cli(["-C", proj, "backup", "HEAD", "--collect"])
     status, _ = client.post("/api/open", {"project": proj, "absolute": env["result"]["folder"]})
-    assert status == 200  # (a copy next to the project)
+    assert status == 200 and shown == [os.path.realpath(env["result"]["folder"])]  # (a copy next to the project)
+
+
+def test_open_runs_nothing_but_live_sets_and_folders(client, proj, monkeypatch):
+    opened, shown = [], []
+    monkeypatch.setattr(appmod, "_open_with_system", opened.append)
+    monkeypatch.setattr(appmod, "_show_folder", shown.append)
+    for name in ("run me.command", "notes.txt", "Song.als.sh"):
+        with open(os.path.join(proj, name), "w") as f:
+            f.write("#!/bin/sh\necho hi\n")
+    os.makedirs(os.path.join(proj, "Evil.app", "Contents"))
+    os.makedirs(os.path.join(proj, "Thing.VST3"))
+    for path in ("run me.command", "notes.txt", "Song.als.sh", "Evil.app", "Thing.VST3"):
+        status, r = client.post("/api/open", {"project": proj, "path": path})
+        assert status == 400 and "only a Live Set or a folder" in r["error"]["message"], path
+    assert opened == [] and shown == []
+    assert client.post("/api/open", {"project": proj, "path": "Samples"})[0] == 200
+    assert client.post("/api/open", {"project": proj})[0] == 200  # (the project folder itself)
+    assert shown == [os.path.realpath(os.path.join(proj, "Samples")), os.path.realpath(proj)]
+
+
+def test_only_live_projects_can_be_added(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("R3V_AUTHOR", "yi")
+    plain = tmp_path / "Downloads"
+    plain.mkdir()
+    (plain / "run me.command").write_text("echo hi")
+    for init in (False, True):
+        status, r = client.post("/api/projects", {"path": str(plain), "init": init})
+        assert status == 400 and "isn't an Ableton Live project" in r["error"]["message"]
+    assert not (plain / ".r3v").exists()
+    assert client.get("/api/projects")[1]["result"]["projects"] == []
+    # A Live Set at the top, or Ableton Project Info, is enough.
+    for name, make in (("Set only", lambda d: (d / "Idea.ALS").write_bytes(b"")),
+                       ("Info only", lambda d: (d / "Ableton Project Info").mkdir())):
+        d = tmp_path / name
+        d.mkdir()
+        make(d)
+        assert appmod._live_project(str(d))
+    assert not appmod._live_project(str(plain))
 
 
 def test_page_and_its_assets(client, tmp_path, monkeypatch):

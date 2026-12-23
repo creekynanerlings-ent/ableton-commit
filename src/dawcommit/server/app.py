@@ -149,6 +149,9 @@ class API:
         path = os.path.abspath(os.path.expanduser(_need(b, "path")))
         if not os.path.isdir(path):
             return 400, _error("usage", f"{path} is not a folder")
+        if not _live_project(path):
+            return 400, _error("usage", f"{path} isn't an Ableton Live project: it has no Live Set",
+                               hint="choose the project folder: the one with your .als and Ableton Project Info")
         if b.get("init") and not os.path.isdir(os.path.join(path, ".r3v")):
             code, env = run_cli(["-C", path, "init"])
             if not env.get("ok"):
@@ -217,7 +220,14 @@ class API:
             return 400, _error("usage", "that is outside the project")
         if not os.path.exists(target):
             return 404, _error("error", f"{rel or target} isn't there")
-        _open_with_system(target)
+        # Only a Live Set (Live opens it) or a plain folder (shown, never run):
+        # opening any other file would run whatever the system runs it with.
+        if os.path.isdir(target) and not opening.is_package(target):
+            _show_folder(target)
+        elif os.path.isfile(target) and target.lower().endswith(".als"):
+            _open_with_system(target)
+        else:
+            return 400, _error("usage", "only a Live Set or a folder can be opened")
         return 200, {"ok": True, "result": {"opened": target}}
 
     # --- while Live has the set open (from the plug-in) ---
@@ -467,6 +477,30 @@ def _project(path: str) -> str:
     if p not in registry.listed_paths():
         raise BadRequest(f"{p} is not on the list of projects: add it first")
     return p
+
+
+def _live_project(path: str) -> bool:
+    """Whether a folder is an Ableton Live project: an ``Ableton Project Info``
+    folder or a Live Set at its top level. The app tracks only those, so a
+    caller can't have it take on (and then open files in) any folder.
+
+    Args:
+        path: The folder.
+
+    Returns:
+        True for a Live project folder.
+    """
+    if os.path.isdir(os.path.join(path, "Ableton Project Info")):
+        return True
+    try:
+        return any(n.lower().endswith(".als") and os.path.isfile(os.path.join(path, n)) for n in os.listdir(path))
+    except OSError:
+        return False
+
+
+def _show_folder(path: str) -> None:  # pragma: no cover - opens a window
+    """Shows a folder in Finder or Explorer."""
+    opening.show_folder(path)
 
 
 def _open_url(url: str) -> None:  # pragma: no cover - opens a window
