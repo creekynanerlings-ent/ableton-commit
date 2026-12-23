@@ -313,7 +313,7 @@ def test_idle_exit_waits_while_work_runs():
     from types import SimpleNamespace
 
     srv = appmod.make_server(0, idle_exit=0.4)
-    api = srv.RequestHandlerClass.api
+    api = srv.api
     copy = api.backups.jobs["p"] = SimpleNamespace(state="copying")  # a long backup, nobody asking
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
@@ -463,27 +463,17 @@ def test_show_file_history_check_and_keep(client, proj):
     assert client.post("/api/keep", {"project": proj})[0] == 400
 
 
-def test_a_page_gone_before_its_answer_is_not_logged(capsys):
-    """BrokenPipe/ConnectionReset (the plugin's window closed mid-answer) are
-    quiet; other errors still go to the log."""
-    srv = appmod.make_server(0)
-    try:
-        for e in (BrokenPipeError(32, "Broken pipe"), ConnectionResetError(54, "reset")):
-            try:
-                raise e
-            except OSError:
-                srv.handle_error(None, ("127.0.0.1", 1))
-        assert capsys.readouterr().err == ""
-        try:
-            raise ValueError("a real bug")
-        except ValueError:
-            srv.handle_error(None, ("127.0.0.1", 1))
-        assert "ValueError: a real bug" in capsys.readouterr().err
-    finally:
-        srv.server_close()
+def test_a_page_gone_before_its_answer_doesnt_stop_the_engine(client, proj):
+    """The plug-in's window closed mid-request (Live closing a set): the
+    engine keeps answering."""
+    import socket
 
-
-# --- the token: only the engine's own page and plug-in can use it ---
+    for _ in range(3):
+        s = socket.create_connection(("127.0.0.1", client.port))
+        s.sendall(f"GET /api/status?project={quote(proj)} HTTP/1.1\r\nHost: 127.0.0.1:{client.port}\r\n"
+                  f"X-DCM-Token: {TOKEN}\r\n\r\n".encode())
+        s.close()  # before the answer
+    assert client.get("/api/projects")[0] == 200
 
 def test_api_needs_the_token(client, proj):
     for headers in ({"X-DCM-Token": ""}, {"X-DCM-Token": "wrong"}):
@@ -512,3 +502,93 @@ def test_hello_proves_the_engine_without_the_token(client):
     assert TOKEN not in json.dumps(r)
     for bad in ("", "abc", "Z" * 32, "0" * 200):
         assert client.req("GET", f"/api/hello?nonce={bad}", headers={"X-DCM-Token": ""})[0] == 400
+
+
+# --- FastAPI: the request checks answer as the server always did ---
+
+def test_bad_requests_are_usage_errors(client, proj):
+    def usage(status_r):
+        status, r = status_r
+        assert status == 400 and r["ok"] is False and r["error"]["code"] == "usage" and r["error"]["exit"] == 2
+        return r["error"]["message"]
+
+    assert usage(client.post("/api/switch", {"project": proj})) == "branch is missing"
+    assert usage(client.post("/api/switch", {"project": proj, "branch": ""})) == "branch is missing"
+    assert usage(client.post("/api/switch", {})) == "project is missing"
+    assert usage(client.get("/api/show", project=proj)) == "ref is missing"
+    assert usage(client.get("/api/log", project=proj, n="lots")).startswith("n: ")
+    assert usage(client.post("/api/commit", {"project": proj, "message": "x", "paths": "Song.als"})).startswith("paths: ")
+    assert usage(client.post("/api/merge", {"project": proj, "branch": "b", "resolve": ["x"]})).startswith("resolve: ")
+    assert usage(_raw(client, b"{x")) == "not JSON"
+    assert usage(_raw(client, b"[1, 2]")) == "a JSON object is expected"
+    assert usage(_raw(client, b"{}", length=str((1 << 20) + 1))) == "request too big"
+    # Numbers where text is expected are taken as text, as before.
+    status, r = client.post("/api/commit", {"project": proj, "message": 5})
+    assert status == 200 and r["result"]["saved"]["message"] == "5"
+
+
+def _raw(client, body: bytes, length: str = ""):
+    c = http.client.HTTPConnection("127.0.0.1", client.port, timeout=30)
+    c.putrequest("POST", "/api/commit", skip_host=True, skip_accept_encoding=True)
+    for k, v in (("Host", f"127.0.0.1:{client.port}"), ("X-DCM-Token", TOKEN), ("Content-Type", "application/json"),
+                 ("Content-Length", length or str(len(body)))):
+        c.putheader(k, v)
+    c.endheaders()
+    try:
+        c.send(body)
+        r = c.getresponse()
+        return r.status, json.loads(r.read())
+    finally:
+        c.close()
+
+
+def test_routes_methods_and_the_page(client):
+    status, r = client.get("/api/nope")
+    assert status == 404 and r["error"]["message"] == "no route GET /api/nope"
+    status, r = client.post("/api/version", {})
+    assert status == 404 and r["error"]["message"] == "no route POST /api/version"
+    status, r = client.post("/history", {})
+    assert status == 405 and r["error"]["message"] == "method not allowed"
+    assert client.get("/api")[0] == 404  # (not the page)
+
+
+def test_api_docs_only_when_developing(monkeypatch):
+    for dev, want in (("", 404), ("1", 200)):
+        if dev:
+            monkeypatch.setenv("DCM_DEV", dev)
+        srv = appmod.make_server(0, token=TOKEN)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            c = Client(srv.server_address[1])
+            for path in ("/api/docs", "/api/openapi.json"):
+                assert c.get(path)[0] == want, (dev, path)
+                assert c.req("GET", path, headers={"X-DCM-Token": ""})[0] == 403  # (behind the token, too)
+            if dev:
+                schema = c.get("/api/openapi.json")[1]
+                assert "/api/commit" in schema["paths"] and "/{path}" not in schema["paths"]
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
+def test_slow_commands_dont_hold_up_others(client, proj, monkeypatch):
+    """Each route runs in a thread of its own: a slow command (a big commit)
+    doesn't keep the page's other requests waiting."""
+    real = appmod.run_cli
+    gate = threading.Event()
+
+    def slow(args):
+        if "status" in args:
+            gate.wait(10)
+        return real(args)
+
+    monkeypatch.setattr(appmod, "run_cli", slow)
+    out = []
+    waiting = threading.Thread(target=lambda: out.append(client.get("/api/status", project=proj)[0]))
+    waiting.start()
+    time.sleep(0.3)
+    assert client.get("/api/branches", project=proj)[0] == 200  # answered while status waits
+    gate.set()
+    waiting.join(10)
+    assert out == [200]

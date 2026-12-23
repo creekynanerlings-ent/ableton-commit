@@ -118,6 +118,11 @@ npm test && npm run check
 npm run build      # into src/dawcommit/server/web (committed: dcm serve needs no Node)
 ```
 
+The engine's server is FastAPI on Uvicorn (`src/dawcommit/server/`: `app.py`
+the routes, `models.py` their JSON bodies, `runner.py` running it). With
+`DCM_DEV=1`, `dcm serve` also serves the API's docs at `/api/docs` and its
+schema at `/api/openapi.json` (behind the token, like the rest of `/api/`).
+
 The plug-in is C++ in `plugin/` (Steinberg's VST3 SDK and CHOC's web view,
 fetched by CMake):
 
