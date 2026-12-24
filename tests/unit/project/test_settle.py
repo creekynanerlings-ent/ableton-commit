@@ -50,15 +50,15 @@ def test_waits_while_a_set_changes(tmp_path):
     assert time.monotonic() - t0 >= 0.8 + 0.3  # (until the writes stopped, and quiet after them)
 
 
-def test_gives_up_when_it_never_stops(tmp_path):
-    song = tmp_path / "Song.als"
-    song.write_bytes(b"x")
-    stop = threading.Event()
-    _rewrite_every(str(song), 0.05, stop)
-    try:
-        assert not settle.wait_still(str(tmp_path), quiet=0.5, timeout=1, tick=0.05)
-    finally:
-        stop.set()
+def test_gives_up_when_it_never_stops(tmp_path, monkeypatch):
+    # A set that changes every time it's looked at. (Faked: a thread rewriting
+    # a real file can stall for longer than `quiet` on a busy Windows runner,
+    # where every write is also scanned, and the wait then sees it as still.)
+    looks = iter(range(1_000_000))
+    monkeypatch.setattr(settle, "stamps", lambda root: [("Song.als", time.time_ns(), next(looks))])
+    t0 = time.monotonic()
+    assert not settle.wait_still(str(tmp_path), quiet=0.5, timeout=1, tick=0.05)
+    assert 1 <= time.monotonic() - t0 < 3  # (gave up at the timeout)
 
 
 def test_backups_and_history_dont_count(tmp_path):
