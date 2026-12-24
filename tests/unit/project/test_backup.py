@@ -12,7 +12,7 @@ from dawcommit.als.als import LiveSet
 from dawcommit.project import R3VError, Repo
 from dawcommit.project.checkout import BACKUP_DIR
 
-from ...conftest import LIVE, assert_clean
+from ...conftest import LIVE, assert_clean, write
 from .test_repo import _with_external_sample
 
 
@@ -140,3 +140,108 @@ def test_collect_names_two_samples_with_one_name_apart(repo, tmp_path):
                                       f"{o}/Samples/Imported/kick.wav"]  # (the same sample: copied once)
     assert {r.relative_path_type for r in refs} == {"3"} and refs[1].relative_path == "Samples/Imported/kick 2.wav"
     assert sizes == [6, 6]
+
+
+# --- Max for Live devices' files ---
+
+def _device(rel_amxd: str, rel_ir: str, root: str) -> str:
+    """A Max audio effect as Live writes it: its .amxd (MxPatchRef) and a
+    file dropped into it (MxDFullFileDrop, a FileRef in a FileRef), both
+    relative to the project."""
+    def ref(rel):
+        return (f'<RelativePathType Value="3" /><RelativePath Value="{rel}" />'
+                f'<Path Value="{root}/{rel}" /><Type Value="2" /><LivePackName Value="" />')
+    return ('<MxDeviceAudioEffect Id="9001"><PatchSlot><Value><MxPatchRef Id="1"><FileRef>'
+            f'{ref(rel_amxd)}</FileRef></MxPatchRef></Value></PatchSlot>'
+            '<FileDropList><FileDropList><MxDFullFileDrop><FileRef><FileRef>'
+            f'{ref(rel_ir)}</FileRef></FileRef></MxDFullFileDrop></FileDropList></FileDropList>'
+            '</MxDeviceAudioEffect>')
+
+
+def _with_device(root: str) -> None:
+    from dawcommit.als.xmltree import parse
+
+    write(root, "Presets/Audio Effects/Max Audio Effect/Imported/Reverb.amxd", "ampf")
+    write(root, "Samples/Imported/hall.aif", "FORM-hall")
+    s = LiveSet.load(os.path.join(root, "Song.als"))
+    devices = s.root.iter("Devices")[0]
+    devices.append(parse(_device("Presets/Audio Effects/Max Audio Effect/Imported/Reverb.amxd",
+                                 "Samples/Imported/hall.aif", root.replace(os.sep, "/"))))
+    s.save(os.path.join(root, "Song.als"))
+
+
+def _device_paths(path: str) -> list[str]:
+    s = LiveSet.load(path)
+    return [fr.val("Path") for tag in ("MxPatchRef", "MxDFullFileDrop")
+            for h in s.root.iter(tag) for fr in h.iter("FileRef") if fr.child("Path") is not None]
+
+
+@pytest.fixture
+def with_device(new_project, monkeypatch, tmp_path):
+    monkeypatch.setenv("R3V_AUTHOR", "yi")
+    root = new_project()
+    _with_device(root)
+    r = Repo.init(root)
+    return r, r.snapshot("with a Max device")
+
+
+def test_collect_points_device_files_into_the_copy(with_device, tmp_path):
+    r, v = with_device
+    out = tmp_path / "copy"
+    r.export(v.id, str(out))
+    o = str(out).replace(os.sep, "/")
+    paths = _device_paths(str(out / "Song.als"))
+    assert paths == [f"{o}/Presets/Audio Effects/Max Audio Effect/Imported/Reverb.amxd",
+                     f"{o}/Samples/Imported/hall.aif"], paths
+    assert all(os.path.isfile(p) for p in paths)
+
+
+def test_just_save_points_device_files_at_this_project(with_device, tmp_path):
+    r, v = with_device
+    moved = tmp_path / "Moved Project"
+    shutil.move(r.root, moved)  # (the sets' absolute paths now point nowhere)
+    r = Repo.open(str(moved))
+    _, (f,) = r.backup_sets(v.id)
+    paths = _device_paths(f)
+    assert paths and all(p.startswith(str(moved).replace(os.sep, "/") + "/") and os.path.isfile(p)
+                         for p in paths), paths
+
+
+def test_checkout_leaves_device_files_as_r3v_does(with_device, tmp_path):
+    r, v = with_device
+    before = _device_paths(os.path.join(r.root, "Song.als"))
+    moved = tmp_path / "Moved Project"
+    shutil.move(r.root, moved)
+    r = Repo.open(str(moved))
+    os.remove(os.path.join(r.root, "Song.als"))
+    r.goto(v.id, True)
+    assert _device_paths(os.path.join(r.root, "Song.als")) == before
+
+
+# --- disk space ---
+
+def test_no_backup_without_room(two, monkeypatch, tmp_path):
+    from dawcommit.project import checkout
+
+    r, v1, _, _ = two
+    monkeypatch.setattr(checkout, "free_space", lambda folder: checkout.HEADROOM)  # (nothing to spare)
+    out = tmp_path / "copy"
+    with pytest.raises(R3VError, match="not enough disk space for this backup: it needs .* is free"):
+        r.export(v1.id, str(out))
+    assert not out.exists()
+    with pytest.raises(R3VError, match="not enough disk space"):
+        r.backup_sets(v1.id)
+    assert not os.path.exists(os.path.join(r.root, BACKUP_DIR)) or not os.listdir(os.path.join(r.root, BACKUP_DIR))
+    assert r.export_size(v1.id)["free"] == checkout.HEADROOM
+    # With room, both go ahead.
+    monkeypatch.setattr(checkout, "free_space", lambda folder: 1 << 40)
+    r.export(v1.id, str(out))
+    assert (out / "Song.als").exists()
+    assert r.backup_sets(v1.id)[1]
+
+
+def test_free_space_of_a_folder_not_made_yet(tmp_path):
+    from dawcommit.project.checkout import _size, free_space
+
+    assert free_space(str(tmp_path / "a" / "b")) == shutil.disk_usage(tmp_path).free
+    assert _size(450 << 20) == "450 MB" and _size(int(3.4 * (1 << 30))) == "3.4 GB" and _size(10) == "1 MB"

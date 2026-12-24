@@ -24,18 +24,54 @@ if TYPE_CHECKING:  # (each mixin's self: the Repo they make up, __init__.py)
 # Where "just save" backups go, in the project (left out of versions).
 BACKUP_DIR = "vc-backups"
 
+# What a backup leaves free on the disk, beyond what it writes: a disk
+# filled up makes a synced folder (Google Drive, iCloud) put files online
+# only, and Live then can't open the samples.
+HEADROOM = 1 << 30
 
-def relink_set(path: str, fix: Callable[[Node], tuple[bool, str]]) -> tuple[bool, list[str]]:
+
+def _size(n: int) -> str:
+    """A byte count for people: "450 MB", "3.4 GB"."""
+    if n >= 1 << 30:
+        return f"{n / (1 << 30):.1f} GB"
+    return f"{max(1, round(n / (1 << 20)))} MB"
+
+
+def free_space(folder: str) -> int:
+    """Bytes free on the disk a folder is (or would be) on: its nearest
+    existing parent's."""
+    p = os.path.abspath(folder)
+    while not os.path.exists(p):
+        up = os.path.dirname(p)
+        if up == p:
+            break
+        p = up
+    return shutil.disk_usage(p).free
+
+
+def check_space(folder: str, needed: int) -> None:
+    """Refuses a backup the disk can't hold with HEADROOM to spare.
+
+    Raises:
+        R3VError: Not enough free space; the message says how much.
+    """
+    free = free_space(folder)
+    if free < needed + HEADROOM:
+        raise R3VError(f"not enough disk space for this backup: it needs {_size(needed)} and "
+                       f"{_size(HEADROOM)} must stay free; {_size(free)} is free")
+
+
+def relink_set(path: str, fix: Callable[[Node], tuple[bool, str]], devices: bool = False) -> tuple[bool, list[str]]:
     """Runs fix on each sample reference of the set at path, and saves the
-    set if one changed: whether it did, and fix's notes. Only SampleRefs:
-    FileRefs elsewhere (preset or device sources) record paths on the
-    content author's computer, and stay as they are."""
+    set if one changed: whether it did, and fix's notes. SampleRefs, and
+    with devices also the files Max for Live devices use (the device's own
+    .amxd, MxPatchRef, and files dropped into it, MxDFullFileDrop), as a
+    backup needs. Other FileRefs (preset or device sources) record paths on
+    the content author's computer, and stay as they are. (R3V's checkout
+    relinks SampleRefs only: devices is for backups.)"""
     s = LiveSet.load(path)
     changed, notes = False, []
-    for sr in s.root.iter("SampleRef"):
-        fr = sr.child("FileRef")
-        if fr is None:
-            continue
+    for fr in _file_refs(s.root, devices):
         c, note = fix(fr)
         changed = c or changed
         if note:
@@ -43,6 +79,26 @@ def relink_set(path: str, fix: Callable[[Node], tuple[bool, str]]) -> tuple[bool
     if changed:
         s.save(path)
     return changed, notes
+
+
+def _file_refs(root: Node, devices: bool) -> list[Node]:
+    """The FileRefs relink_set fixes, each once, in document order."""
+    refs = [fr for sr in root.iter("SampleRef") if (fr := sr.child("FileRef")) is not None]
+    if devices:
+        seen = {id(fr) for fr in refs}
+        for tag in ("MxPatchRef", "MxDFullFileDrop"):
+            for holder in root.iter(tag):
+                # (a drop holds a FileRef in a FileRef: the inner one has the path)
+                for fr in holder.iter("FileRef"):
+                    if fr.child("Path") is not None and id(fr) not in seen:
+                        seen.add(id(fr))
+                        refs.append(fr)
+    return refs
+
+
+def _export_bytes(m: Manifest) -> int:
+    """What exporting a version copies: its files and its samples from outside the project."""
+    return sum(f.size for f in m.files or []) + sum(e.size for e in m.external or [])
 
 
 def _set_value(n: Node | None, v: str) -> bool:
@@ -413,6 +469,7 @@ class CheckoutMixin:
             raise R3VError(f"version {short(id)} has no Live Set")
         self.ensure_hashes([f.hash for f in sets])
         folder = os.path.join(self.root, BACKUP_DIR)
+        check_space(folder, sum(f.size for f in sets))
         external = {e.path: e for e in m.external or []}
         written = []
         for f in sets:
@@ -423,7 +480,7 @@ class CheckoutMixin:
                 n += 1
                 target = os.path.join(folder, f"{name} {n}.als")
             self.export_object(f.hash, target)
-            relink_set(target, lambda fr: self.relink_ref(fr, external))
+            relink_set(target, lambda fr: self.relink_ref(fr, external), devices=True)
             written.append(target)
         return m, written
 
@@ -435,12 +492,12 @@ class CheckoutMixin:
 
     def export_size(self: Repo, ref: str) -> dict:
         """What exporting a version (a backup with every sample) copies: its
-        files and the samples from outside the project it stored."""
+        files and the samples from outside the project it stored, and the
+        bytes free where it would go."""
         id, _ = self.resolve_version_or_branch(ref)
         m = self.load(id)
-        files, ext = m.files or [], m.external or []
-        return {"version": id, "files": len(files), "samples": len(ext),
-                "bytes": sum(f.size for f in files) + sum(e.size for e in ext)}
+        return {"version": id, "files": len(m.files or []), "samples": len(m.external or []),
+                "bytes": _export_bytes(m), "free": free_space(self.export_folder(m))}
 
     def export_folder(self: Repo, m: Manifest) -> str:
         """Where a backup with every sample goes: next to the project, named
@@ -464,6 +521,7 @@ class CheckoutMixin:
         if os.path.isdir(dir) and os.listdir(dir):
             raise R3VError(f"{dir} is not empty")
         self.ensure_hashes(m.objects())
+        check_space(dir, _export_bytes(m))
         done = [0]
 
         def copied(n: int) -> None:
@@ -518,7 +576,7 @@ class CheckoutMixin:
                 return False, ""
             return self.point_at(fr, target, dir, project_relative=True), ""
 
-        relink_set(abs, collect)
+        relink_set(abs, collect, devices=True)
 
     def _inside(self: Repo, abs_path: str) -> bool:
         """Whether a sample's path is in this project (exported with it)."""
