@@ -9,3 +9,6 @@ dist/
 build/
 bin/
 .venv-x86_64/
+
+# macOS Finder
+.DS_Store
