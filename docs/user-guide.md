@@ -114,7 +114,8 @@ The plugin only sees what Live has saved. So the order is always:
 ## What you need
 
 - **Ableton Live 12** (Intro, Standard or Suite). Live 11 should also work.
-- A **Mac** (macOS 12 or newer) or a **Windows 10/11** PC.
+- A **Mac** with Apple Silicon (M1 or later) or an Intel chip, on macOS 11 or newer,
+  or a **Windows 10/11** PC. The Mac installer is the same file for both chips.
 - The installer file:
   - Mac: **DAW Commit 0.1.0.pkg**
   - Windows: **DAW Commit 0.1.0 Setup.exe**

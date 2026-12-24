@@ -58,10 +58,19 @@ bool isEngineUrl(const std::string& url, int port);
 /// %-encodes s for a URL query (UTF-8 bytes; unreserved characters as they are).
 std::string percentEncode(const std::string& s);
 
+/// This Mac's chip, "arm64" or "x86_64", from the hardware rather than from
+/// this process: Live run under Rosetta on an Apple Silicon Mac still gets
+/// "arm64", so it runs the faster engine. "" off a Mac.
+std::string macChip();
+
 /// Where the engine may be, in order: DCM_ENGINE, the bundle's own
-/// Resources/engine, then an dcm installed for the command line.
+/// Resources/engine, then an dcm installed for the command line. On a Mac the
+/// bundle carries one engine per chip (engine/arm64/dcm, engine/x86_64/dcm):
+/// the one for `chip` comes first; on Apple Silicon the Intel one follows (it
+/// runs under Rosetta), but never the other way round; then engine/dcm, a
+/// one-chip developer build.
 std::vector<std::string> engineCandidates(const std::string& bundleResources, const std::string& envEngine,
-                                          const std::string& home);
+                                          const std::string& home, const std::string& chip = macChip());
 
 /// The first candidate that is a file ("" when none is).
 std::string findEngine(const std::vector<std::string>& candidates);

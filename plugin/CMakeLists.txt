@@ -10,6 +10,9 @@
 
 cmake_minimum_required(VERSION 3.25)
 
+# Universal: Live on an Intel Mac (or under Rosetta) loads the x86_64 half.
+# (-DCMAKE_OSX_ARCHITECTURES=arm64 for a quicker one-chip build.)
+set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "macOS architectures")
 if(NOT DEFINED ENV{MACOSX_DEPLOYMENT_TARGET})
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "macOS deployment target")
 endif()
@@ -72,8 +75,10 @@ FetchContent_Declare(doctest
 FetchContent_MakeAvailable(vst3sdk choc doctest)
 smtg_enable_vst3_sdk()
 
-# The engine folder to put in the bundle (scripts/build_engine.py makes it).
-set(DCM_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../build/engine/dcm" CACHE PATH "the frozen dcm engine")
+# The frozen engines to put in the bundle (scripts/build_engine.py makes
+# them): on a Mac build/engine/arm64/dcm and build/engine/x86_64/dcm, on
+# Windows build/engine/dcm.
+set(DCM_ENGINES "${CMAKE_CURRENT_SOURCE_DIR}/../build/engine" CACHE PATH "the frozen dcm engines")
 
 # --- the logic the tests cover, without the SDK's plug-in parts ---
 add_library(dcm_core STATIC
@@ -127,18 +132,27 @@ elseif(WIN32)
     target_link_libraries(${target} PRIVATE ole32 shell32 user32 uuid)
 endif()
 
-# The engine goes in the bundle's Resources/engine; then the bundle is signed
+# The engines go in the bundle's Resources/engine (on a Mac one folder per
+# chip, engine/arm64 and engine/x86_64); then the bundle is signed
 # again (ad hoc) so macOS takes it as one. A target of its own that runs on
 # every build: as a post-build step it only ran when the plug-in relinked, so
 # a rebuilt engine didn't reach the bundle.
 get_target_property(DCM_PACKAGE ${target} SMTG_PLUGIN_PACKAGE_PATH)
-set(DCM_BUNDLE_STEPS)
-if(EXISTS "${DCM_ENGINE_DIR}")
-    list(APPEND DCM_BUNDLE_STEPS
-        COMMAND ${CMAKE_COMMAND} -E rm -rf "${DCM_PACKAGE}/Contents/Resources/engine"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory "${DCM_ENGINE_DIR}" "${DCM_PACKAGE}/Contents/Resources/engine")
+set(DCM_BUNDLE_STEPS COMMAND ${CMAKE_COMMAND} -E rm -rf "${DCM_PACKAGE}/Contents/Resources/engine")
+if(APPLE)
+    foreach(arch arm64 x86_64)
+        if(EXISTS "${DCM_ENGINES}/${arch}/dcm")
+            list(APPEND DCM_BUNDLE_STEPS COMMAND ${CMAKE_COMMAND} -E copy_directory
+                 "${DCM_ENGINES}/${arch}/dcm" "${DCM_PACKAGE}/Contents/Resources/engine/${arch}")
+        else()
+            message(WARNING "No ${arch} engine at ${DCM_ENGINES}/${arch}/dcm: run scripts/build_engine.py --arch ${arch} first (Macs with that chip then look for dcm elsewhere)")
+        endif()
+    endforeach()
+elseif(EXISTS "${DCM_ENGINES}/dcm")
+    list(APPEND DCM_BUNDLE_STEPS COMMAND ${CMAKE_COMMAND} -E copy_directory
+         "${DCM_ENGINES}/dcm" "${DCM_PACKAGE}/Contents/Resources/engine")
 else()
-    message(WARNING "No engine at ${DCM_ENGINE_DIR}: run scripts/build_engine.py first (the plug-in then looks for dcm on its own)")
+    message(WARNING "No engine at ${DCM_ENGINES}/dcm: run scripts/build_engine.py first (the plug-in then looks for dcm on its own)")
 endif()
 if(APPLE)
     list(APPEND DCM_BUNDLE_STEPS COMMAND codesign --force --deep --sign - "${DCM_PACKAGE}")

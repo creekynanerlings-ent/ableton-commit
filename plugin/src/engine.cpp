@@ -25,6 +25,9 @@
 #include <spawn.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 #include <unistd.h>
 extern char** environ;
 #endif
@@ -78,8 +81,21 @@ static std::string join(std::string a, const std::string& b)
     return a + b;
 }
 
+std::string macChip()
+{
+#ifdef __APPLE__
+    int arm = 0;
+    size_t size = sizeof(arm);
+    if (sysctlbyname("hw.optional.arm64", &arm, &size, nullptr, 0) == 0 && arm == 1)
+        return "arm64";
+    return "x86_64";
+#else
+    return "";
+#endif
+}
+
 std::vector<std::string> engineCandidates(const std::string& resources, const std::string& envEngine,
-                                          const std::string& home)
+                                          const std::string& home, const std::string& chip)
 {
     std::vector<std::string> out;
     if (!envEngine.empty())
@@ -90,8 +106,14 @@ std::vector<std::string> engineCandidates(const std::string& resources, const st
     if (!home.empty())
         out.push_back(join(join(join(home, ".local"), "bin"), "dcm.exe"));
 #else
-    if (!resources.empty())
-        out.push_back(join(join(resources, "engine"), "dcm"));
+    if (!resources.empty()) {
+        auto engines = join(resources, "engine");
+        if (!chip.empty())
+            out.push_back(join(join(engines, chip), "dcm"));
+        if (chip == "arm64")
+            out.push_back(join(join(engines, "x86_64"), "dcm"));
+        out.push_back(join(engines, "dcm"));
+    }
     if (!home.empty())
         out.push_back(join(join(join(home, ".local"), "bin"), "dcm"));
     out.push_back("/opt/homebrew/bin/dcm");

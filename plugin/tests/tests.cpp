@@ -55,10 +55,40 @@ TEST_CASE("where the engine may be, in order")
 #ifdef _WIN32
     CHECK(c[1] == "/B/Contents/Resources\\engine\\dcm.exe");
 #else
+    c = engineCandidates("/B/Contents/Resources", "/env/dcm", "/home/yi", "");
     CHECK(c[1] == "/B/Contents/Resources/engine/dcm");
     CHECK(c[2] == "/home/yi/.local/bin/dcm");
 #endif
     CHECK(engineCandidates("", "", "").size() <= 2); // (only the fixed places)
+}
+
+#ifndef _WIN32
+TEST_CASE("a Mac runs the engine for its own chip first")
+{
+    auto arm = engineCandidates("/R", "", "/h", "arm64");
+    REQUIRE(arm.size() >= 4);
+    CHECK(arm[0] == "/R/engine/arm64/dcm");
+    CHECK(arm[1] == "/R/engine/x86_64/dcm"); // (runs under Rosetta)
+    CHECK(arm[2] == "/R/engine/dcm");
+    CHECK(arm[3] == "/h/.local/bin/dcm");
+
+    auto intel = engineCandidates("/R", "", "/h", "x86_64");
+    REQUIRE(intel.size() >= 3);
+    CHECK(intel[0] == "/R/engine/x86_64/dcm");
+    CHECK(intel[1] == "/R/engine/dcm"); // never the arm64 one: it can't run
+    for (const auto& p : intel)
+        CHECK(p.find("arm64") == std::string::npos);
+}
+#endif
+
+TEST_CASE("macChip names this Mac's chip")
+{
+#ifdef __APPLE__
+    auto chip = macChip();
+    CHECK((chip == "arm64" || chip == "x86_64"));
+#else
+    CHECK(macChip().empty());
+#endif
 }
 
 TEST_CASE("findEngine takes the first file there")

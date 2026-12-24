@@ -125,8 +125,9 @@ git switch -c release/v<version>
    - Reads and writes R3V 0.3.0 projects (unchanged).
 
    ### Installing
-   Download **DAW Commit 0.2.0.pkg** (Mac) or **DAW Commit 0.2.0 Setup.exe**
-   (Windows) below, quit Live, and run it. The installers aren't signed
+   Download **DAW Commit 0.2.0.pkg** (Mac, Apple Silicon or Intel, macOS 11
+   or later) or **DAW Commit 0.2.0 Setup.exe** (Windows) below, quit Live,
+   and run it. The installers aren't signed
    yet: on a Mac, right-click the file and choose Open; on Windows, choose
    More info, then Run anyway. Then in Live, Settings > Plug-Ins > Rescan.
    ```
