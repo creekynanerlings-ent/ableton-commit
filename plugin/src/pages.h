@@ -1,26 +1,30 @@
-// The pages the plug-in shows itself before the app's page can: while the
-// engine starts (it asks until the engine answers, then goes to the app),
-// and when it couldn't start.
+// The page the plug-in shows itself before the app's page can: while it
+// finds or starts the engine (it asks until the engine answers, then goes to
+// the app), and when there's none or it couldn't start.
 #pragma once
 
 #include <string>
 
 namespace dcm {
 
-inline std::string htmlEscape(const std::string& s)
+/// s as a JavaScript string literal, safe inside a <script> (no "</script>").
+inline std::string jsString(const std::string& s)
 {
-    std::string out;
-    for (char c : s) {
-        switch (c) {
-        case '&': out += "&amp;"; break;
-        case '<': out += "&lt;"; break;
-        case '>': out += "&gt;"; break;
-        case '"': out += "&quot;"; break;
-        case '\'': out += "&#39;"; break;
-        default: out += c;
+    static const char* hex = "0123456789abcdef";
+    std::string out = "\"";
+    for (unsigned char c : s) {
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += char(c);
+        } else if (c < 0x20 || c == '<' || c == '>' || c == '&') {
+            out += "\\u00";
+            out += hex[c >> 4];
+            out += hex[c & 15];
+        } else {
+            out += char(c);
         }
     }
-    return out;
+    return out + "\"";
 }
 
 inline const char* kPageStyle = R"(
@@ -41,45 +45,40 @@ inline const char* kPageStyle = R"(
   @keyframes go { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
 </style>)";
 
-/// Shown while the engine starts: asks it every 400 ms (an answer of any kind
-/// means it's up: no-cors), then goes to the app; after timeoutMs, says so.
-inline std::string startingPage(const std::string& appUrl, int port, int timeoutMs, const std::string& logFile)
+/// Shown while the engine starts: asks the plug-in every 400 ms for the
+/// app's address (window.dcmPluginEngineUrl: "" until an engine has proved
+/// itself), then goes there; after timeoutMs, says so. The token isn't in
+/// this page: the plug-in hands over the address only once the engine is checked.
+inline std::string startingPage(int timeoutMs, const std::string& logFile)
 {
-    std::string url = htmlEscape(appUrl);
     return std::string("<!doctype html><html><head><meta charset=\"utf-8\"><title>DAW Commit</title>") +
            kPageStyle + R"(</head><body><div class="box"><div class="logo"></div>
 <h1 id="t">Starting DAW Commit…</h1><p id="m">Reading your project's versions.</p><div class="bar" id="b"><i></i></div>
 </div><script>
-const app = ")" + url + R"(";
-const ping = "http://127.0.0.1:)" + std::to_string(port) + R"(/api/version";
 const until = Date.now() + )" + std::to_string(timeoutMs) + R"(;
+const say = (title, text) => {
+  document.getElementById("t").textContent = title;
+  document.getElementById("m").replaceChildren(...text);
+  document.getElementById("b").remove();
+};
+const code = (t) => Object.assign(document.createElement("code"), { textContent: t });
 async function poll() {
+  let url = "";
   try {
-    await fetch(ping, { mode: "no-cors", cache: "no-store" });
-    location.replace(app);
-    return;
+    url = window.dcmPluginEngineUrl ? await window.dcmPluginEngineUrl() : "";
   } catch (e) {}
-  if (Date.now() > until) {
-    document.getElementById("t").textContent = "DAW Commit didn't start";
-    document.getElementById("m").innerHTML = "What it said is in <code>)" + htmlEscape(logFile) + R"(</code>. Close this window and open it again to try once more.";
-    document.getElementById("b").remove();
-    return;
-  }
-  setTimeout(poll, 400);
+  if (url.startsWith("missing:"))
+    return say("DAW Commit's engine is missing", ["The plug-in looked in ", code(url.slice(8)),
+      ". Install DAW Commit again (its installer puts the engine inside the plug-in)."]);
+  if (url === "failed" || (!url && Date.now() > until))
+    return say("DAW Commit didn't start", ["What it said is in ", code()" + jsString(logFile) + R"(),
+      ". Close this window and open it again to try once more."]);
+  if (url)
+    return location.replace(url);
+  setTimeout(poll, 150); // (the finder checks in the background: an engine already running answers at once)
 }
 poll();
 </script></body></html>)";
-}
-
-/// Shown when there's no engine to start.
-inline std::string noEnginePage(const std::string& looked)
-{
-    return std::string("<!doctype html><html><head><meta charset=\"utf-8\"><title>DAW Commit</title>") +
-           kPageStyle + R"(</head><body><div class="box"><div class="logo"></div>
-<h1>DAW Commit's engine is missing</h1>
-<p>The plug-in looked in <code>)" + htmlEscape(looked) + R"(</code>.</p>
-<p>Install DAW Commit again (its installer puts the engine inside the plug-in).</p>
-</div></body></html>)";
 }
 
 } // namespace dcm

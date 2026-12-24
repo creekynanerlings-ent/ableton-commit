@@ -114,7 +114,8 @@ The plugin only sees what Live has saved. So the order is always:
 ## What you need
 
 - **Ableton Live 12** (Intro, Standard or Suite). Live 11 should also work.
-- A **Mac** (macOS 12 or newer) or a **Windows 10/11** PC.
+- A **Mac** with Apple Silicon (M1 or later) or an Intel chip, on macOS 11 or newer,
+  or a **Windows 10/11** PC. The Mac installer is the same file for both chips.
 - The installer file:
   - Mac: **DAW Commit 0.1.0.pkg**
   - Windows: **DAW Commit 0.1.0 Setup.exe**
@@ -549,6 +550,14 @@ open, a yellow bar at the top of the plugin reminds you of this.
 ![Live's Settings, Plug-Ins page: Rescan Plug-Ins and Use VST3 Plug-In System Folders set to On](images/live-settings-plugins.png)
 
 Still missing? Run the installer again, then quit and reopen Live.
+
+### Windows: the plugin window says it needs WebView2
+
+DAW Commit's window is shown by Microsoft Edge WebView2 Runtime, a free part
+of Windows that most PCs already have. If yours doesn't, the window says so.
+Click **Get WebView2 from Microsoft**, download and install the "Evergreen"
+runtime, then close the plugin window and open it again. Your sound isn't
+affected while it's missing: the plugin passes audio through as normal.
 
 ### The plugin shows "Starting DAW Commit again…"
 

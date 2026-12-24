@@ -41,6 +41,34 @@ const APP_WORDS: Record<string, (e: ApiError) => [string, string]> = {
   project_busy: () => ['DAW Commit is busy with this project.', 'Try again in a moment.'],
   on_older_version: () => ['You’re on an older version.', 'Go back to the latest version first (History).'],
   changes_parked_here: () => ['There are parked changes on this version.', 'Bring them back or discard them first (Changes).'],
+  forbidden: () => ['This window is out of date.', 'Close it and open it again.'],
+}
+
+// The engine answers its API only with its token (X-DCM-Token). The plug-in
+// or `dcm serve --open` gives it to the page after '#' in the address, which
+// is never sent to a server; the page keeps it for this tab only.
+const TOKEN_KEY = 'dcm-token'
+let token = ''
+
+/** Takes the engine's token from the address (#t=...), keeps it for this
+ * tab and takes it out of the address; else the one kept before. */
+export function takeToken(loc: Location = window.location, store: Storage = window.sessionStorage,
+  hist: History = window.history): string {
+  const m = /(?:^#|&)t=([^&]+)/.exec(loc.hash)
+  if (m) {
+    token = decodeURIComponent(m[1])
+    try {
+      store.setItem(TOKEN_KEY, token)
+    } catch { /* (storage off: it lasts until the page reloads) */ }
+    hist.replaceState(hist.state, '', loc.pathname + loc.search)
+  } else {
+    try {
+      token = store.getItem(TOKEN_KEY) || ''
+    } catch {
+      token = ''
+    }
+  }
+  return token
 }
 
 export type Fetch = typeof fetch
@@ -54,7 +82,7 @@ export function setFetch(f: Fetch): void {
 
 async function call<T>(method: 'GET' | 'POST', path: string, params: Record<string, unknown> = {}): Promise<T> {
   let url = '/api/' + path
-  const init: RequestInit = { method, headers: {} }
+  const init: RequestInit = { method, headers: { 'X-DCM-Token': token } }
   if (method === 'GET') {
     const q = new URLSearchParams()
     for (const [k, v] of Object.entries(params)) {
@@ -63,7 +91,7 @@ async function call<T>(method: 'GET' | 'POST', path: string, params: Record<stri
     const s = q.toString()
     if (s) url += '?' + s
   } else {
-    init.headers = { 'Content-Type': 'application/json' }
+    init.headers = { 'X-DCM-Token': token, 'Content-Type': 'application/json' }
     init.body = JSON.stringify(params)
   }
   let res: Response

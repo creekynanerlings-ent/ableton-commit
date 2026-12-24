@@ -8,3 +8,4 @@ htmlcov/
 dist/
 build/
 bin/
+.venv-x86_64/

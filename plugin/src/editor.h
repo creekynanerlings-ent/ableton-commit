@@ -1,14 +1,16 @@
 // The plug-in's window: the app's page in the system's web view (WKWebView
-// on macOS, WebView2 on Windows), resizable. Opening it starts the engine
-// when nothing answers yet.
+// on macOS, WebView2 on Windows), resizable. Opening it finds the user's
+// engine (engine.json, checked with /api/hello) or starts one.
 #pragma once
 
+#include <atomic>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 
+#include "finder.h"
 #include "public.sdk/source/common/pluginview.h"
 
 namespace choc::ui {
@@ -36,6 +38,9 @@ public:
 
 private:
     void load();
+    void showStartingPage();
+    std::string lookedFor();
+    static std::string startOwnEngine();
     void bindFunctions();
     void startHeartbeat();
     void stopHeartbeat();
@@ -48,7 +53,13 @@ private:
 
     Steinberg::IPtr<Controller> controller;
     std::unique_ptr<choc::ui::WebView> web;
-    bool loading = false;
+    void* message = nullptr; // (showNoWebView's, while there's no web view)
+    // Finds (or starts) the engine on a thread of its own: nothing that waits
+    // for the engine runs on Live's interface thread.
+    EngineFinder finder;
+    // The engine's port once one proved itself (0 before): the only place the
+    // web view may go.
+    std::atomic<int> enginePort{0};
     std::thread heartbeat;
     std::mutex heartbeatMutex;
     std::condition_variable heartbeatWake;
@@ -61,6 +72,11 @@ namespace platform {
 void attach(void* parent, void* child, int width, int height);
 void resize(void* child, int width, int height);
 void detach(void* child);
+/// Shown in place of the app when the system's web view can't start (on
+/// Windows: the WebView2 runtime is missing). A view/window of its own,
+/// inside parent; resize() sizes it. destroyMessage() takes it away.
+void* showNoWebView(void* parent, int width, int height);
+void destroyMessage(void* view);
 /// The system's "choose a folder" dialog; "" when cancelled.
 std::string chooseFolder(void* parent, const std::string& start);
 } // namespace platform

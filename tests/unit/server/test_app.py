@@ -19,12 +19,14 @@ from dawcommit.server import registry
 
 from ...conftest import LIVE, write
 
+TOKEN = "test-token-0123456789"
+
 
 @pytest.fixture
 def server(monkeypatch):
     monkeypatch.setattr(livecheck, "open_set", lambda root: "")
     monkeypatch.setattr(livecheck, "running", lambda: False)
-    srv = appmod.make_server(0)
+    srv = appmod.make_server(0, token=TOKEN)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     yield srv.server_address[1]
@@ -33,12 +35,13 @@ def server(monkeypatch):
 
 
 class Client:
-    def __init__(self, port: int) -> None:
+    def __init__(self, port: int, token: str = TOKEN) -> None:
         self.port = port
+        self.token = token
 
     def req(self, method: str, path: str, body=None, headers=None):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
-        h = {"Host": f"127.0.0.1:{self.port}"}
+        h = {"Host": f"127.0.0.1:{self.port}", "X-DCM-Token": self.token}
         data = None
         if body is not None:
             data = json.dumps(body).encode()
@@ -161,7 +164,7 @@ def test_errors_map_to_http_statuses(client, proj, monkeypatch):
     status, r = client.get("/api/nope")
     assert status == 404
     c = http.client.HTTPConnection("127.0.0.1", client.port, timeout=30)
-    c.request("POST", "/api/commit", body=b"{x", headers={"Host": f"127.0.0.1:{client.port}",
+    c.request("POST", "/api/commit", body=b"{x", headers={"Host": f"127.0.0.1:{client.port}", "X-DCM-Token": TOKEN,
                                                           "Content-Type": "application/json"})
     assert c.getresponse().status == 400  # not JSON
     c.close()
@@ -181,8 +184,9 @@ def test_only_this_computers_page(client, proj):
 
 
 def test_live_and_open(client, proj, monkeypatch):
-    opened = []
+    opened, shown = [], []
     monkeypatch.setattr(appmod, "_open_with_system", opened.append)
+    monkeypatch.setattr(appmod, "_show_folder", shown.append)
     monkeypatch.setattr(livecheck, "running", lambda: True)
     monkeypatch.setattr(livecheck, "open_set", lambda root: "?")
     assert client.get("/api/live", project=proj)[1]["result"] == {"running": True, "open_set": "?"}
@@ -198,7 +202,45 @@ def test_live_and_open(client, proj, monkeypatch):
     assert client.post("/api/export", {"project": proj, "ref": "HEAD"})[0] == 404  # (now: /api/backup)
     _, env = appmod.run_cli(["-C", proj, "backup", "HEAD", "--collect"])
     status, _ = client.post("/api/open", {"project": proj, "absolute": env["result"]["folder"]})
-    assert status == 200  # (a copy next to the project)
+    assert status == 200 and shown == [os.path.realpath(env["result"]["folder"])]  # (a copy next to the project)
+
+
+def test_open_runs_nothing_but_live_sets_and_folders(client, proj, monkeypatch):
+    opened, shown = [], []
+    monkeypatch.setattr(appmod, "_open_with_system", opened.append)
+    monkeypatch.setattr(appmod, "_show_folder", shown.append)
+    for name in ("run me.command", "notes.txt", "Song.als.sh"):
+        with open(os.path.join(proj, name), "w") as f:
+            f.write("#!/bin/sh\necho hi\n")
+    os.makedirs(os.path.join(proj, "Evil.app", "Contents"))
+    os.makedirs(os.path.join(proj, "Thing.VST3"))
+    for path in ("run me.command", "notes.txt", "Song.als.sh", "Evil.app", "Thing.VST3"):
+        status, r = client.post("/api/open", {"project": proj, "path": path})
+        assert status == 400 and "only a Live Set or a folder" in r["error"]["message"], path
+    assert opened == [] and shown == []
+    assert client.post("/api/open", {"project": proj, "path": "Samples"})[0] == 200
+    assert client.post("/api/open", {"project": proj})[0] == 200  # (the project folder itself)
+    assert shown == [os.path.realpath(os.path.join(proj, "Samples")), os.path.realpath(proj)]
+
+
+def test_only_live_projects_can_be_added(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("R3V_AUTHOR", "yi")
+    plain = tmp_path / "Downloads"
+    plain.mkdir()
+    (plain / "run me.command").write_text("echo hi")
+    for init in (False, True):
+        status, r = client.post("/api/projects", {"path": str(plain), "init": init})
+        assert status == 400 and "isn't an Ableton Live project" in r["error"]["message"]
+    assert not (plain / ".r3v").exists()
+    assert client.get("/api/projects")[1]["result"]["projects"] == []
+    # A Live Set at the top, or Ableton Project Info, is enough.
+    for name, make in (("Set only", lambda d: (d / "Idea.ALS").write_bytes(b"")),
+                       ("Info only", lambda d: (d / "Ableton Project Info").mkdir())):
+        d = tmp_path / name
+        d.mkdir()
+        make(d)
+        assert appmod._live_project(str(d))
+    assert not appmod._live_project(str(plain))
 
 
 def test_page_and_its_assets(client, tmp_path, monkeypatch):
@@ -244,9 +286,11 @@ def test_open_app(client, monkeypatch):
     opened = []
     monkeypatch.setattr(appmod, "_open_url", opened.append)
     status, r = client.post("/api/open-app", {"tab": "history"})
-    assert status == 200 and opened == [f"http://127.0.0.1:{client.port}/?view=app&tab=history"]
+    base = f"http://127.0.0.1:{client.port}/?view=app"
+    assert status == 200 and opened == [base + f"&tab=history#t={TOKEN}"]
+    assert r["result"]["opened"] == base + "&tab=history"  # (the token isn't sent back)
     client.post("/api/open-app", {"tab": "<script>"})
-    assert opened[-1] == f"http://127.0.0.1:{client.port}/?view=app"
+    assert opened[-1] == base + f"#t={TOKEN}"
 
 
 def test_idle_exit_stops_once_nothing_asks():
@@ -255,7 +299,7 @@ def test_idle_exit_stops_once_nothing_asks():
     srv = appmod.make_server(0, idle_exit=0.6)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
-    c = Client(srv.server_address[1])
+    c = Client(srv.server_address[1], srv.token)
     for _ in range(4):  # asked every 0.3 s: stays up
         assert c.get("/api/version")[0] == 200
         time.sleep(0.3)
@@ -269,7 +313,7 @@ def test_idle_exit_waits_while_work_runs():
     from types import SimpleNamespace
 
     srv = appmod.make_server(0, idle_exit=0.4)
-    api = srv.RequestHandlerClass.api
+    api = srv.api
     copy = api.backups.jobs["p"] = SimpleNamespace(state="copying")  # a long backup, nobody asking
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
@@ -419,21 +463,132 @@ def test_show_file_history_check_and_keep(client, proj):
     assert client.post("/api/keep", {"project": proj})[0] == 400
 
 
-def test_a_page_gone_before_its_answer_is_not_logged(capsys):
-    """BrokenPipe/ConnectionReset (the plugin's window closed mid-answer) are
-    quiet; other errors still go to the log."""
-    srv = appmod.make_server(0)
+def test_a_page_gone_before_its_answer_doesnt_stop_the_engine(client, proj):
+    """The plug-in's window closed mid-request (Live closing a set): the
+    engine keeps answering."""
+    import socket
+
+    for _ in range(3):
+        s = socket.create_connection(("127.0.0.1", client.port))
+        s.sendall(f"GET /api/status?project={quote(proj)} HTTP/1.1\r\nHost: 127.0.0.1:{client.port}\r\n"
+                  f"X-DCM-Token: {TOKEN}\r\n\r\n".encode())
+        s.close()  # before the answer
+    assert client.get("/api/projects")[0] == 200
+
+def test_api_needs_the_token(client, proj):
+    for headers in ({"X-DCM-Token": ""}, {"X-DCM-Token": "wrong"}):
+        status, r = client.req("GET", "/api/projects", headers=headers)
+        assert status == 403 and r["error"]["code"] == "forbidden"
+        status, r = client.req("POST", "/api/commit", {"project": proj, "message": "x"}, headers=headers)
+        assert status == 403
+    bare = http.client.HTTPConnection("127.0.0.1", client.port, timeout=30)
+    bare.request("GET", "/api/version", headers={"Host": f"127.0.0.1:{client.port}"})  # no header at all
+    assert bare.getresponse().status == 403
+    bare.close()
+    assert client.get("/api/projects")[0] == 200  # with it
+
+
+def test_page_needs_no_token(client):
+    status, _ = client.req("GET", "/", headers={"X-DCM-Token": ""})
+    assert status == 200
+
+
+def test_hello_proves_the_engine_without_the_token(client):
+    from dawcommit.server import enginefile
+
+    nonce = "0123456789abcdef0123456789abcdef"
+    status, r = client.req("GET", f"/api/hello?nonce={nonce}", headers={"X-DCM-Token": ""})
+    assert status == 200 and r["result"]["proof"] == enginefile.proof(TOKEN, nonce)
+    assert TOKEN not in json.dumps(r)
+    for bad in ("", "abc", "Z" * 32, "0" * 200):
+        assert client.req("GET", f"/api/hello?nonce={bad}", headers={"X-DCM-Token": ""})[0] == 400
+
+
+# --- FastAPI: the request checks answer as the server always did ---
+
+def test_bad_requests_are_usage_errors(client, proj):
+    def usage(status_r):
+        status, r = status_r
+        assert status == 400 and r["ok"] is False and r["error"]["code"] == "usage" and r["error"]["exit"] == 2
+        return r["error"]["message"]
+
+    assert usage(client.post("/api/switch", {"project": proj})) == "branch is missing"
+    assert usage(client.post("/api/switch", {"project": proj, "branch": ""})) == "branch is missing"
+    assert usage(client.post("/api/switch", {})) == "project is missing"
+    assert usage(client.get("/api/show", project=proj)) == "ref is missing"
+    assert usage(client.get("/api/log", project=proj, n="lots")).startswith("n: ")
+    assert usage(client.post("/api/commit", {"project": proj, "message": "x", "paths": "Song.als"})).startswith("paths: ")
+    assert usage(client.post("/api/merge", {"project": proj, "branch": "b", "resolve": ["x"]})).startswith("resolve: ")
+    assert usage(_raw(client, b"{x")) == "not JSON"
+    assert usage(_raw(client, b"[1, 2]")) == "a JSON object is expected"
+    assert usage(_raw(client, b"{}", length=str((1 << 20) + 1))) == "request too big"
+    # Numbers where text is expected are taken as text, as before.
+    status, r = client.post("/api/commit", {"project": proj, "message": 5})
+    assert status == 200 and r["result"]["saved"]["message"] == "5"
+
+
+def _raw(client, body: bytes, length: str = ""):
+    c = http.client.HTTPConnection("127.0.0.1", client.port, timeout=30)
+    c.putrequest("POST", "/api/commit", skip_host=True, skip_accept_encoding=True)
+    for k, v in (("Host", f"127.0.0.1:{client.port}"), ("X-DCM-Token", TOKEN), ("Content-Type", "application/json"),
+                 ("Content-Length", length or str(len(body)))):
+        c.putheader(k, v)
+    c.endheaders()
     try:
-        for e in (BrokenPipeError(32, "Broken pipe"), ConnectionResetError(54, "reset")):
-            try:
-                raise e
-            except OSError:
-                srv.handle_error(None, ("127.0.0.1", 1))
-        assert capsys.readouterr().err == ""
-        try:
-            raise ValueError("a real bug")
-        except ValueError:
-            srv.handle_error(None, ("127.0.0.1", 1))
-        assert "ValueError: a real bug" in capsys.readouterr().err
+        c.send(body)
+        r = c.getresponse()
+        return r.status, json.loads(r.read())
     finally:
-        srv.server_close()
+        c.close()
+
+
+def test_routes_methods_and_the_page(client):
+    status, r = client.get("/api/nope")
+    assert status == 404 and r["error"]["message"] == "no route GET /api/nope"
+    status, r = client.post("/api/version", {})
+    assert status == 404 and r["error"]["message"] == "no route POST /api/version"
+    status, r = client.post("/history", {})
+    assert status == 405 and r["error"]["message"] == "method not allowed"
+    assert client.get("/api")[0] == 404  # (not the page)
+
+
+def test_api_docs_only_when_developing(monkeypatch):
+    for dev, want in (("", 404), ("1", 200)):
+        if dev:
+            monkeypatch.setenv("DCM_DEV", dev)
+        srv = appmod.make_server(0, token=TOKEN)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            c = Client(srv.server_address[1])
+            for path in ("/api/docs", "/api/openapi.json"):
+                assert c.get(path)[0] == want, (dev, path)
+                assert c.req("GET", path, headers={"X-DCM-Token": ""})[0] == 403  # (behind the token, too)
+            if dev:
+                schema = c.get("/api/openapi.json")[1]
+                assert "/api/commit" in schema["paths"] and "/{path}" not in schema["paths"]
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
+def test_slow_commands_dont_hold_up_others(client, proj, monkeypatch):
+    """Each route runs in a thread of its own: a slow command (a big commit)
+    doesn't keep the page's other requests waiting."""
+    real = appmod.run_cli
+    gate = threading.Event()
+
+    def slow(args):
+        if "status" in args:
+            gate.wait(10)
+        return real(args)
+
+    monkeypatch.setattr(appmod, "run_cli", slow)
+    out = []
+    waiting = threading.Thread(target=lambda: out.append(client.get("/api/status", project=proj)[0]))
+    waiting.start()
+    time.sleep(0.3)
+    assert client.get("/api/branches", project=proj)[0] == 200  # answered while status waits
+    gate.set()
+    waiting.join(10)
+    assert out == [200]

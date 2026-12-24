@@ -3,13 +3,19 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <random>
+#include <sstream>
+
+#include "choc/text/choc_JSON.h"
 
 #ifdef _WIN32
 #include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <shlobj.h>
+#include <bcrypt.h>
 #else
+#include <CommonCrypto/CommonHMAC.h>
 #include <arpa/inet.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -19,6 +25,9 @@
 #include <spawn.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 #include <unistd.h>
 extern char** environ;
 #endif
@@ -72,8 +81,21 @@ static std::string join(std::string a, const std::string& b)
     return a + b;
 }
 
+std::string macChip()
+{
+#ifdef __APPLE__
+    int arm = 0;
+    size_t size = sizeof(arm);
+    if (sysctlbyname("hw.optional.arm64", &arm, &size, nullptr, 0) == 0 && arm == 1)
+        return "arm64";
+    return "x86_64";
+#else
+    return "";
+#endif
+}
+
 std::vector<std::string> engineCandidates(const std::string& resources, const std::string& envEngine,
-                                          const std::string& home)
+                                          const std::string& home, const std::string& chip)
 {
     std::vector<std::string> out;
     if (!envEngine.empty())
@@ -84,8 +106,14 @@ std::vector<std::string> engineCandidates(const std::string& resources, const st
     if (!home.empty())
         out.push_back(join(join(join(home, ".local"), "bin"), "dcm.exe"));
 #else
-    if (!resources.empty())
-        out.push_back(join(join(resources, "engine"), "dcm"));
+    if (!resources.empty()) {
+        auto engines = join(resources, "engine");
+        if (!chip.empty())
+            out.push_back(join(join(engines, chip), "dcm"));
+        if (chip == "arm64")
+            out.push_back(join(join(engines, "x86_64"), "dcm"));
+        out.push_back(join(engines, "dcm"));
+    }
     if (!home.empty())
         out.push_back(join(join(join(home, ".local"), "bin"), "dcm"));
     out.push_back("/opt/homebrew/bin/dcm");
@@ -151,13 +179,13 @@ static bool waitFor(Socket s, bool write, int timeoutMs)
 #endif
 }
 
-bool engineAnswers(int port, int timeoutMs)
+std::optional<HttpAnswer> httpGet(int port, const std::string& path, int timeoutMs)
 {
     if (!startSockets())
-        return false;
+        return std::nullopt;
     Socket s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (s == kNoSocket)
-        return false;
+        return std::nullopt;
 #ifdef _WIN32
     u_long nb = 1;
     ioctlsocket(s, FIONBIO, &nb);
@@ -168,27 +196,149 @@ bool engineAnswers(int port, int timeoutMs)
     a.sin_family = AF_INET;
     a.sin_port = htons(static_cast<unsigned short>(port));
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    bool ok = false;
+    std::optional<HttpAnswer> out;
     if (connect(s, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 || waitFor(s, true, timeoutMs)) {
         int err = 0;
         socklen_t len = sizeof err;
         getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&err), &len);
         if (err == 0) {
-            std::string req = "GET /api/version HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) +
+            std::string req = "GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) +
                               "\r\nConnection: close\r\n\r\n";
-            if (send(s, req.data(), static_cast<int>(req.size()), 0) == static_cast<int>(req.size()) &&
-                waitFor(s, false, timeoutMs * 2)) {
-                char buf[512];
-                auto n = recv(s, buf, sizeof buf - 1, 0);
-                if (n > 0) {
-                    buf[n] = 0;
-                    ok = std::strncmp(buf, "HTTP/1.", 7) == 0 && std::strstr(buf, " 200 ") != nullptr;
+            if (send(s, req.data(), static_cast<int>(req.size()), 0) == static_cast<int>(req.size())) {
+                // Read until the server closes (Connection: close), at most 64 KiB.
+                std::string raw;
+                char buf[4096];
+                while (raw.size() < 65536 && waitFor(s, false, timeoutMs * 2)) {
+                    auto n = recv(s, buf, sizeof buf, 0);
+                    if (n <= 0)
+                        break;
+                    raw.append(buf, static_cast<size_t>(n));
+                }
+                // "HTTP/1.x 200 OK\r\n...\r\n\r\nbody"
+                auto sp = raw.find(' ');
+                if (raw.rfind("HTTP/1.", 0) == 0 && sp != std::string::npos && raw.size() >= sp + 4) {
+                    HttpAnswer ans;
+                    ans.status = std::atoi(raw.substr(sp + 1, 3).c_str());
+                    auto head = raw.find("\r\n\r\n");
+                    if (head != std::string::npos)
+                        ans.body = raw.substr(head + 4);
+                    out = ans;
                 }
             }
         }
     }
     closeSocket(s);
-    return ok;
+    return out;
+}
+
+// --- which engine: its card, and its proof ---
+
+std::optional<EngineCard> parseCard(const std::string& json)
+{
+    try {
+        auto v = choc::json::parse(json);
+        if (!v.isObject() || !v.hasObjectMember("port") || !v.hasObjectMember("token") || !v["token"].isString())
+            return std::nullopt;
+        auto p = v["port"];
+        if (!p.isInt() || p.getWithDefault<int64_t>(0) <= 0 || p.getWithDefault<int64_t>(0) > 65535)
+            return std::nullopt;
+        EngineCard c;
+        c.port = static_cast<int>(p.getWithDefault<int64_t>(0));
+        c.token = std::string(v["token"].getString());
+        if (c.token.empty())
+            return std::nullopt;
+        return c;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+static std::string toHex(const unsigned char* d, size_t n)
+{
+    static const char* hex = "0123456789abcdef";
+    std::string out;
+    out.reserve(n * 2);
+    for (size_t i = 0; i < n; ++i) {
+        out += hex[d[i] >> 4];
+        out += hex[d[i] & 15];
+    }
+    return out;
+}
+
+std::string hmacSha256Hex(const std::string& key, const std::string& message)
+{
+    unsigned char mac[32] = {};
+#ifdef _WIN32
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    bool ok = BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, BCRYPT_ALG_HANDLE_HMAC_FLAG) == 0 &&
+              BCryptCreateHash(alg, &hash, nullptr, 0, reinterpret_cast<PUCHAR>(const_cast<char*>(key.data())),
+                               static_cast<ULONG>(key.size()), 0) == 0 &&
+              BCryptHashData(hash, reinterpret_cast<PUCHAR>(const_cast<char*>(message.data())),
+                             static_cast<ULONG>(message.size()), 0) == 0 &&
+              BCryptFinishHash(hash, mac, sizeof mac, 0) == 0;
+    if (hash)
+        BCryptDestroyHash(hash);
+    if (alg)
+        BCryptCloseAlgorithmProvider(alg, 0);
+    if (!ok)
+        return {};
+#else
+    CCHmac(kCCHmacAlgSHA256, key.data(), key.size(), message.data(), message.size(), mac);
+#endif
+    return toHex(mac, sizeof mac);
+}
+
+std::string randomNonce()
+{
+    std::random_device rd; // (the system's random source on macOS and Windows)
+    unsigned char b[16];
+    for (auto& c : b)
+        c = static_cast<unsigned char>(rd() & 0xff);
+    return toHex(b, sizeof b);
+}
+
+bool engineProves(const EngineCard& card, int timeoutMs)
+{
+    auto nonce = randomNonce();
+    auto ans = httpGet(card.port, "/api/hello?nonce=" + nonce, timeoutMs);
+    if (!ans || ans->status != 200)
+        return false;
+    try {
+        auto v = choc::json::parse(ans->body);
+        if (!v.isObject() || !v.hasObjectMember("result") || !v["result"].isObject() ||
+            !v["result"].hasObjectMember("proof") || !v["result"]["proof"].isString())
+            return false;
+        auto proof = std::string(v["result"]["proof"].getString());
+        auto want = hmacSha256Hex(card.token, nonce);
+        // (constant time: how much matched doesn't show in how long it took)
+        if (want.empty() || proof.size() != want.size())
+            return false;
+        unsigned char diff = 0;
+        for (size_t i = 0; i < want.size(); ++i)
+            diff |= static_cast<unsigned char>(proof[i] ^ want[i]);
+        return diff == 0;
+    } catch (...) {
+        return false;
+    }
+}
+
+std::optional<EngineCard> runningEngine(const std::string& cardFile, int timeoutMs)
+{
+    std::ifstream in(cardFile, std::ios::binary);
+    if (!in)
+        return std::nullopt;
+    std::stringstream text;
+    text << in.rdbuf();
+    auto card = parseCard(text.str());
+    if (card && engineProves(*card, timeoutMs))
+        return card;
+    return std::nullopt;
+}
+
+std::string pageUrlWithToken(int port, const std::string& project, const std::string& token)
+{
+    return pageUrl(port, project) + "#t=" + percentEncode(token);
 }
 
 // --- starting it ---
@@ -293,6 +443,21 @@ std::string homeFolder()
     if (auto* pw = getpwuid(getuid()))
         return pw->pw_dir;
     return {};
+#endif
+}
+
+std::string engineCardFile()
+{
+    if (const char* d = std::getenv("DCM_CONFIG_DIR"); d && *d)
+        return join(d, "engine.json");
+#ifdef _WIN32
+    wchar_t buf[MAX_PATH];
+    if (SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, buf) == S_OK)
+        return narrow(buf) + "\\DAW Commit\\engine.json";
+    return {};
+#else
+    auto home = homeFolder();
+    return home.empty() ? std::string() : home + "/Library/Application Support/DAW Commit/engine.json";
 #endif
 }
 

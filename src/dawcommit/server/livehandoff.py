@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from ..platform import livecheck, opening
+from ..project import settle
 
 PLACEHOLDER = "DAW Commit – switching.als"
 # Seconds the project's sets must stay unchanged before the action runs.
@@ -245,14 +246,8 @@ class HandOffs:
         deadline = time.monotonic() + min(self.timeout, 60)
         while not livecheck.shows(stem) and time.monotonic() < deadline and not job.stop.is_set():
             time.sleep(self.tick)
-        settle = SETTLE if self.settle is None else self.settle
-        last, since = _stamps(root), time.monotonic()
-        deadline = time.monotonic() + min(self.timeout, 60)
-        while time.monotonic() - since < settle and time.monotonic() < deadline:
-            time.sleep(self.tick)
-            now = _stamps(root)
-            if now != last:
-                last, since = now, time.monotonic()
+        quiet = SETTLE if self.settle is None else self.settle
+        settle.wait_still(root, quiet, min(self.timeout, 60), tick=self.tick, watch=True)
 
     def _put_back_resaved(self, root: str) -> None:
         """Sets Live saved without a change of their own (it rewrites its
@@ -266,18 +261,6 @@ class HandOffs:
                 and f.get("set_changes") == ["(no changes)"]]
         if same:
             self.run(["-C", root, "discard", *same])
-
-
-def _stamps(root: str) -> list[tuple[str, int, int]]:
-    """The project's sets, with when they last changed and their size."""
-    out = []
-    for p in sorted(glob.glob(os.path.join(glob.escape(root), "*.als"))):
-        try:
-            st = os.stat(p)
-        except OSError:
-            continue
-        out.append((p, st.st_mtime_ns, st.st_size))
-    return out
 
 
 def reopen_target(root: str, was: str) -> str:
